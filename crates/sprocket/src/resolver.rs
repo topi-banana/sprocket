@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -21,7 +21,7 @@ pub(crate) enum Scope {
 }
 
 impl Scope {
-    pub(crate) fn from_manifest(raw: Option<&str>, default: Self) -> Result<Self> {
+    fn from_manifest(raw: Option<&str>, default: Self) -> Result<Self> {
         let Some(raw) = raw.map(str::trim).filter(|value| !value.is_empty()) else {
             return Ok(default);
         };
@@ -70,8 +70,31 @@ pub(crate) const fn propagate_scope(parent: Scope, dependency_scope: MavenScope)
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DependencySection {
+    Normal,
+    Dev,
+    Build,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct InternalRequirement {
+    pub(crate) member: String,
+    pub(crate) scope: Scope,
+    pub(crate) transitive: bool,
+    pub(crate) exclusions: Vec<Exclusion>,
+    pub(crate) section: DependencySection,
+}
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct MemberRequirements {
+    pub(crate) external: Vec<DirectRequirement>,
+    pub(crate) internal: Vec<InternalRequirement>,
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct DirectRequirement {
+    pub(crate) section: DependencySection,
     pub(crate) group: String,
     pub(crate) artifact: String,
     pub(crate) requirement: String,
@@ -79,7 +102,7 @@ pub(crate) struct DirectRequirement {
     pub(crate) scope: Scope,
     pub(crate) exclusions: Vec<Exclusion>,
     pub(crate) transitive: bool,
-    pub(crate) force: bool,
+    force: bool,
     pub(crate) classifier: Option<String>,
     pub(crate) kind: String,
 }
@@ -90,41 +113,84 @@ impl DirectRequirement {
     }
 }
 
-pub(crate) fn collect_direct_requirements(manifest: &Manifest) -> Result<Vec<DirectRequirement>> {
-    let mut result = Vec::new();
-    let sections: [(Vec<NormalizedDependency>, Scope, &str); 4] = [
+pub(crate) fn collect_member_requirements(
+    manifest: &Manifest,
+    project_root: &Path,
+    member_roots: &BTreeMap<PathBuf, String>,
+) -> Result<MemberRequirements> {
+    let mut result = MemberRequirements::default();
+    let sections: [(Vec<NormalizedDependency>, Scope, DependencySection, &str); 4] = [
         (
             manifest.main_dependencies()?,
             Scope::Compile,
+            DependencySection::Normal,
             "dependencies",
         ),
         (
             manifest.dev_dependencies()?,
             Scope::Test,
+            DependencySection::Dev,
             "dev-dependencies",
         ),
         (
             manifest.build_dependencies()?,
             Scope::Processor,
+            DependencySection::Build,
             "build-dependencies",
         ),
         (
             manifest.annotation_processors()?,
             Scope::Processor,
+            DependencySection::Build,
             "annotation-processors",
         ),
     ];
-    for (dependencies, default_scope, section) in sections {
+    for (dependencies, default_scope, section, section_name) in sections {
         for dependency in dependencies {
+            let scope = Scope::from_manifest(dependency.scope.as_deref(), default_scope)?;
+            if let Some(path) = &dependency.path {
+                let candidate = if Path::new(path).is_absolute() {
+                    PathBuf::from(path)
+                } else {
+                    project_root.join(path)
+                };
+                let canonical = candidate.canonicalize().with_context(|| {
+                    format!(
+                        "failed to resolve path dependency `{path}` declared in `{}`",
+                        project_root.display()
+                    )
+                })?;
+                let canonical_dir = if canonical.is_file() {
+                    canonical
+                        .parent()
+                        .map(Path::to_path_buf)
+                        .unwrap_or(canonical)
+                } else {
+                    canonical
+                };
+                let member = member_roots.get(&canonical_dir).cloned().ok_or_else(|| {
+                    anyhow!(
+                        "path dependency `{path}` in [{section_name}] does not point to a workspace member"
+                    )
+                })?;
+                result.internal.push(InternalRequirement {
+                    member,
+                    scope,
+                    transitive: dependency.transitive,
+                    exclusions: dependency.exclusions,
+                    section,
+                });
+                continue;
+            }
             let Some(requirement) = dependency.version.clone() else {
                 bail!(
-                    "dependency `{}:{}` in [{section}] is missing a version",
+                    "dependency `{}:{}` in [{section_name}] is missing a version",
                     dependency.group,
                     dependency.artifact
                 );
             };
-            let scope = Scope::from_manifest(dependency.scope.as_deref(), default_scope)?;
-            result.push(DirectRequirement {
+            result.external.push(DirectRequirement {
+                section,
                 group: dependency.group,
                 artifact: dependency.artifact,
                 requirement: requirement.clone(),
@@ -155,8 +221,8 @@ pub(crate) struct Resolution {
     pub(crate) lockfile: Lockfile,
     pub(crate) lock_changed: bool,
     pub(crate) poms: BTreeMap<String, EffectivePom>,
-    pub(crate) direct: Vec<DirectRequirement>,
     pub(crate) relocations: BTreeMap<String, String>,
+    pub(crate) members: BTreeMap<String, MemberRequirements>,
 }
 
 struct Resolver {
@@ -539,24 +605,38 @@ impl Resolver {
         Ok((selected, poms))
     }
 
-    fn build_lockfile(
+    #[allow(clippy::too_many_lines)]
+    fn build_workspace_lockfile(
         &self,
-        manifest: &Manifest,
-        direct: &[DirectRequirement],
+        members: &BTreeMap<String, (String, MemberRequirements)>,
+        ranges: &[(String, usize, usize)],
+        all_external: &[DirectRequirement],
         selected: &BTreeMap<String, String>,
         poms: &BTreeMap<String, EffectivePom>,
     ) -> Result<Lockfile> {
-        let mut packages = Vec::with_capacity(selected.len() + 1);
-        let mut root_dependencies: Vec<String> = direct.iter().map(DirectRequirement::ga).collect();
-        root_dependencies.sort();
-        root_dependencies.dedup();
-        packages.push(LockedPackage {
-            name: manifest.package.name.clone(),
-            version: manifest.package.version.clone(),
-            source: None,
-            checksum: None,
-            dependencies: root_dependencies,
-        });
+        let mut packages = Vec::with_capacity(selected.len() + members.len());
+        for (name, (version, requirements)) in members {
+            let mut dependencies: Vec<String> = requirements
+                .internal
+                .iter()
+                .map(|requirement| requirement.member.clone())
+                .collect();
+            if let Some((_, start, end)) = ranges
+                .iter()
+                .find(|(member_name, _, _)| member_name == name)
+            {
+                dependencies.extend(all_external[*start..*end].iter().map(DirectRequirement::ga));
+            }
+            dependencies.sort();
+            dependencies.dedup();
+            packages.push(LockedPackage {
+                name: name.clone(),
+                version: version.clone(),
+                source: None,
+                checksum: None,
+                dependencies,
+            });
+        }
 
         for (ga, version) in selected {
             let (group, artifact) = ga
@@ -653,38 +733,76 @@ impl Resolver {
         }
     }
 
-    fn finish_resolution(
+    #[allow(clippy::too_many_lines)]
+    fn finish_workspace_resolution(
         &mut self,
-        manifest: &Manifest,
+        members: &BTreeMap<String, (String, MemberRequirements)>,
         existing_lock: Option<&Lockfile>,
     ) -> Result<Resolution> {
-        let mut direct = collect_direct_requirements(manifest)?;
-        let (selected, poms) = self.resolve_fixed_point(&mut direct)?;
-        let lockfile = self.build_lockfile(manifest, &direct, &selected, &poms)?;
+        let mut all_external = Vec::new();
+        let mut ranges = Vec::with_capacity(members.len());
+        for (name, (_, requirements)) in members {
+            let start = all_external.len();
+            all_external.extend(requirements.external.clone());
+            let end = all_external.len();
+            ranges.push((name.clone(), start, end));
+        }
+        let (selected, poms) = self.resolve_fixed_point(&mut all_external)?;
+        let lockfile =
+            self.build_workspace_lockfile(members, &ranges, &all_external, &selected, &poms)?;
         self.prefetch_junit_launcher(&selected);
         let lock_changed = existing_lock != Some(&lockfile);
+
+        let mut member_map = BTreeMap::new();
+        for (name, start, end) in &ranges {
+            let (_, requirements) = members
+                .get(name)
+                .ok_or_else(|| anyhow!("missing member requirements for `{name}`"))?;
+            let mut requirements = requirements.clone();
+            requirements.external = all_external[*start..*end].to_vec();
+            member_map.insert(name.clone(), requirements);
+        }
+
         Ok(Resolution {
             lockfile,
             lock_changed,
             poms,
-            direct,
             relocations: self.relocations.clone(),
+            members: member_map,
         })
     }
 }
 
-pub(crate) fn resolve(
-    manifest: &Manifest,
-    _project_dir: &Path,
+pub(crate) fn resolve_workspace(
+    workspace: &crate::workspace::Workspace,
     existing_lock: Option<&Lockfile>,
     options: ResolveOptions,
     ui: Ui,
 ) -> Result<Resolution> {
-    let repositories = manifest.repository_urls()?;
-    let client = RepositoryClient::new(repositories, options.offline, ui);
+    let client = RepositoryClient::new(workspace.repositories.clone(), options.offline, ui);
     let mut resolver = Resolver::new(client, existing_lock, options.update);
+    let member_roots: BTreeMap<PathBuf, String> = workspace
+        .members
+        .iter()
+        .map(|member| (member.root.clone(), member.manifest.package.name.clone()))
+        .collect();
+    let mut member_inputs = BTreeMap::new();
+    for member in &workspace.members {
+        let requirements =
+            collect_member_requirements(&member.manifest, &member.root, &member_roots)
+                .with_context(|| {
+                    format!(
+                        "failed to collect dependencies for workspace member `{}`",
+                        member.manifest.package.name
+                    )
+                })?;
+        member_inputs.insert(
+            member.manifest.package.name.clone(),
+            (member.manifest.package.version.clone(), requirements),
+        );
+    }
     let spinner = ui.spinner("Resolving dependencies");
-    let result = resolver.finish_resolution(manifest, existing_lock);
+    let result = resolver.finish_workspace_resolution(&member_inputs, existing_lock);
     spinner.finish_and_clear();
     let resolution = result?;
     if ui.verbose > 0 {

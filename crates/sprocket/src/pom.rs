@@ -26,27 +26,27 @@ pub(crate) struct ParentRef {
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct RawDependency {
-    pub(crate) group_id: Option<String>,
-    pub(crate) artifact_id: Option<String>,
-    pub(crate) version: Option<String>,
-    pub(crate) scope: Option<String>,
-    pub(crate) kind: Option<String>,
-    pub(crate) classifier: Option<String>,
-    pub(crate) optional: Option<String>,
-    pub(crate) exclusions: Vec<RawExclusion>,
+    group_id: Option<String>,
+    artifact_id: Option<String>,
+    version: Option<String>,
+    scope: Option<String>,
+    kind: Option<String>,
+    classifier: Option<String>,
+    optional: Option<String>,
+    exclusions: Vec<RawExclusion>,
 }
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct RawExclusion {
-    pub(crate) group_id: Option<String>,
-    pub(crate) artifact_id: Option<String>,
+    group_id: Option<String>,
+    artifact_id: Option<String>,
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct RawRelocation {
-    pub(crate) group_id: Option<String>,
-    pub(crate) artifact_id: Option<String>,
-    pub(crate) version: Option<String>,
+    group_id: Option<String>,
+    artifact_id: Option<String>,
+    version: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,7 +60,7 @@ pub(crate) enum MavenScope {
 }
 
 impl MavenScope {
-    pub(crate) fn parse(raw: Option<&str>) -> Self {
+    fn parse(raw: Option<&str>) -> Self {
         match raw
             .map_or("compile", str::trim)
             .to_ascii_lowercase()
@@ -90,22 +90,22 @@ pub(crate) struct Dependency {
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct ManagedEntry {
-    pub(crate) version: Option<String>,
-    pub(crate) scope: Option<MavenScope>,
-    pub(crate) kind: Option<String>,
-    pub(crate) classifier: Option<String>,
-    pub(crate) optional: bool,
-    pub(crate) exclusions: Vec<Exclusion>,
+    version: Option<String>,
+    scope: Option<MavenScope>,
+    kind: Option<String>,
+    classifier: Option<String>,
+    optional: bool,
+    exclusions: Vec<Exclusion>,
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct EffectivePom {
-    pub(crate) group_id: String,
-    pub(crate) artifact_id: String,
-    pub(crate) version: String,
+    group_id: String,
+    artifact_id: String,
+    version: String,
     pub(crate) packaging: String,
-    pub(crate) properties: BTreeMap<String, String>,
-    pub(crate) managed: BTreeMap<(String, String), ManagedEntry>,
+    properties: BTreeMap<String, String>,
+    managed: BTreeMap<(String, String), ManagedEntry>,
     pub(crate) dependencies: Vec<Dependency>,
     pub(crate) relocation: Option<(String, String, String)>,
 }

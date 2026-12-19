@@ -46,7 +46,7 @@ impl RepositoryClient {
         }
     }
 
-    pub(crate) fn artifact_rel_path(
+    fn artifact_rel_path(
         group: &str,
         artifact: &str,
         version: &str,
@@ -61,7 +61,7 @@ impl RepositoryClient {
         format!("{group_path}/{artifact}/{version}/{file_name}")
     }
 
-    pub(crate) fn cache_path(
+    fn cache_path(
         &self,
         group: &str,
         artifact: &str,
@@ -425,7 +425,7 @@ fn copy_local_artifact(local: &Path, cached_path: &Path, repository: &str) -> Re
     write_sidecar(cached_path, repository)
 }
 
-pub(crate) fn sprocket_home() -> PathBuf {
+fn sprocket_home() -> PathBuf {
     if let Some(home) = std::env::var_os("SPROCKET_HOME") {
         return PathBuf::from(home);
     }
@@ -449,7 +449,7 @@ pub(crate) fn sha256_file(path: &Path) -> Result<String> {
     Ok(hex::encode(hasher.finalize()))
 }
 
-pub(crate) fn parse_metadata_versions(xml: &str) -> Result<Vec<String>> {
+fn parse_metadata_versions(xml: &str) -> Result<Vec<String>> {
     let document = roxmltree::Document::parse(xml).context("invalid maven-metadata.xml")?;
     let root = document.root_element();
     let mut versions = Vec::new();

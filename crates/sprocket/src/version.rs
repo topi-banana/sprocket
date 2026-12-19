@@ -13,7 +13,7 @@ pub(crate) struct MavenVersion {
 }
 
 impl MavenVersion {
-    pub(crate) fn parse(raw: &str) -> Self {
+    fn parse(raw: &str) -> Self {
         let lower = raw.trim().to_ascii_lowercase();
         let mut tokens = Vec::new();
         let mut chars = lower.chars().peekable();
@@ -52,11 +52,11 @@ impl MavenVersion {
         }
     }
 
-    pub(crate) fn as_str(&self) -> &str {
+    fn as_str(&self) -> &str {
         &self.raw
     }
 
-    pub(crate) fn cmp_version(&self, other: &Self) -> Ordering {
+    fn cmp_version(&self, other: &Self) -> Ordering {
         let max_len = self.tokens.len().max(other.tokens.len());
         for index in 0..max_len {
             let left = self.tokens.get(index);
@@ -152,7 +152,7 @@ pub(crate) fn is_dynamic_requirement(requirement: &str) -> bool {
         || req.ends_with('+')
 }
 
-pub(crate) fn is_snapshot(version: &str) -> bool {
+fn is_snapshot(version: &str) -> bool {
     version.to_ascii_uppercase().contains("SNAPSHOT")
 }
 

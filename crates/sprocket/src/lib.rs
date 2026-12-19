@@ -15,6 +15,7 @@ mod resolver;
 mod test_runner;
 mod ui;
 mod version;
+mod workspace;
 
 /// Run the Sprocket command-line interface and return the process exit code.
 #[must_use]

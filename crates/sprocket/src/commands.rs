@@ -9,11 +9,14 @@ use clap::{Args, Parser, Subcommand};
 use serde_json::json;
 use walkdir::WalkDir;
 
-use crate::build::{BuildFlags, Project, ResolveFlags, build_package, resolve_project, run_main};
-use crate::manifest::{Manifest, lookup_alias};
+use crate::build::{
+    BuildFlags, ResolveFlags, build_workspace_members, resolve_workspace_project, run_main,
+};
+use crate::manifest::{WorkspaceSection, lookup_alias};
 use crate::repository::RepositoryClient;
-use crate::test_runner::run_tests;
+use crate::test_runner::{execute_tests, prepare_tests};
 use crate::ui::{ColorChoice, Ui, print_error};
+use crate::workspace::Workspace;
 
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Parser)]
@@ -138,6 +141,19 @@ struct AddArgs {
     /// Add to [build-dependencies] (annotation processors)
     #[arg(long)]
     build: bool,
+    /// Package to modify when run from a workspace root
+    #[arg(short = 'p', long = "package", value_name = "SPEC")]
+    package: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Args)]
+struct PackageSelection {
+    /// Build only the specified package(s)
+    #[arg(short = 'p', long = "package", value_name = "SPEC")]
+    package: Vec<String>,
+    /// Build all workspace members
+    #[arg(long, alias = "all")]
+    workspace: bool,
 }
 
 #[derive(Debug, Args)]
@@ -145,6 +161,8 @@ struct BuildArgs {
     /// Build artifacts in release mode
     #[arg(long)]
     release: bool,
+    #[command(flatten)]
+    selection: PackageSelection,
 }
 
 #[derive(Debug, Args)]
@@ -152,6 +170,8 @@ struct CheckArgs {
     /// Check artifacts in release mode
     #[arg(long)]
     release: bool,
+    #[command(flatten)]
+    selection: PackageSelection,
 }
 
 #[derive(Debug, Args)]
@@ -162,6 +182,8 @@ struct TestArgs {
     /// Compile tests but do not run them
     #[arg(long)]
     no_run: bool,
+    #[command(flatten)]
+    selection: PackageSelection,
     /// Only run tests whose class name contains this string
     filter: Option<String>,
 }
@@ -174,6 +196,8 @@ struct RunArgs {
     /// Run the binary target with this name
     #[arg(long)]
     bin: Option<String>,
+    #[command(flatten)]
+    selection: PackageSelection,
     /// Arguments passed to the program
     #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
     args: Vec<String>,
@@ -245,56 +269,115 @@ fn execute(cli: Cli, ui: Ui, offline: bool, locked: bool) -> Result<i32> {
             Ok(0)
         }
         Commands::Build(args) => {
-            let project = Project::discover(manifest_path, target_dir)?;
+            let workspace = Workspace::discover(manifest_path, target_dir)?;
+            let selected =
+                workspace.select_members(&args.selection.package, args.selection.workspace)?;
             let started = Instant::now();
-            build_package(
-                &project,
+            build_workspace_members(
+                &workspace,
+                &selected,
                 BuildFlags {
                     release: args.release,
                     offline,
                     locked,
                     check_only: false,
                 },
+                false,
                 ui,
             )?;
             ui.finish(if args.release { "release" } else { "dev" }, started);
             Ok(0)
         }
         Commands::Check(args) => {
-            let project = Project::discover(manifest_path, target_dir)?;
+            let workspace = Workspace::discover(manifest_path, target_dir)?;
+            let selected =
+                workspace.select_members(&args.selection.package, args.selection.workspace)?;
             let started = Instant::now();
-            build_package(
-                &project,
+            build_workspace_members(
+                &workspace,
+                &selected,
                 BuildFlags {
                     release: args.release,
                     offline,
                     locked,
                     check_only: true,
                 },
+                false,
                 ui,
             )?;
             ui.finish(if args.release { "release" } else { "dev" }, started);
             Ok(0)
         }
         Commands::Test(args) => {
-            let project = Project::discover(manifest_path, target_dir)?;
-            run_tests(
-                &project,
-                BuildFlags {
-                    release: args.release,
-                    offline,
-                    locked,
-                    check_only: false,
-                },
-                ui,
-                args.no_run,
-                args.filter.as_deref(),
-            )
+            let workspace = Workspace::discover(manifest_path, target_dir)?;
+            let selected =
+                workspace.select_members(&args.selection.package, args.selection.workspace)?;
+            let started = Instant::now();
+            let flags = BuildFlags {
+                release: args.release,
+                offline,
+                locked,
+                check_only: false,
+            };
+            let build = build_workspace_members(&workspace, &selected, flags, true, ui)?;
+            let mut prepared = Vec::new();
+            for &index in &selected {
+                let project = &workspace.members[index];
+                let name = &project.manifest.package.name;
+                let build_result = build
+                    .results
+                    .get(name)
+                    .ok_or_else(|| anyhow!("workspace member `{name}` was not built"))?;
+                let tests = prepare_tests(
+                    project,
+                    &workspace,
+                    &build.resolution,
+                    &build.artifacts,
+                    build_result,
+                    flags,
+                    ui,
+                )?;
+                prepared.push((index, tests));
+            }
+            ui.finish(if args.release { "release" } else { "dev" }, started);
+            if args.no_run {
+                return Ok(0);
+            }
+            let mut failure = false;
+            for (index, tests) in &prepared {
+                let project = &workspace.members[*index];
+                let name = &project.manifest.package.name;
+                let build_result = build
+                    .results
+                    .get(name)
+                    .ok_or_else(|| anyhow!("workspace member `{name}` was not built"))?;
+                let passed = execute_tests(
+                    project,
+                    &workspace,
+                    &build.resolution,
+                    build_result,
+                    tests,
+                    flags,
+                    ui,
+                    args.filter.as_deref(),
+                )?;
+                if !passed {
+                    failure = true;
+                }
+            }
+            if failure {
+                bail!("test failed, to rerun pass `sprocket test`");
+            }
+            Ok(0)
         }
         Commands::Run(args) => {
-            let project = Project::discover(manifest_path, target_dir)?;
+            let workspace = Workspace::discover(manifest_path, target_dir)?;
+            let selected =
+                workspace.select_members(&args.selection.package, args.selection.workspace)?;
+            let member_index = select_run_member(&workspace, &selected, args.bin.as_deref())?;
             run_main(
-                &project,
+                &workspace,
+                member_index,
                 BuildFlags {
                     release: args.release,
                     offline,
@@ -307,20 +390,20 @@ fn execute(cli: Cli, ui: Ui, offline: bool, locked: bool) -> Result<i32> {
             )
         }
         Commands::Clean => {
-            let project = Project::discover(manifest_path, target_dir)?;
-            clean_target(&project.target_dir, ui)?;
+            let workspace = Workspace::discover(manifest_path, target_dir)?;
+            clean_target(&workspace.target_dir, ui)?;
             Ok(0)
         }
         Commands::Update(args) => {
-            let project = Project::discover(manifest_path, target_dir)?;
+            let workspace = Workspace::discover(manifest_path, target_dir)?;
             if let Some(package) = &args.package {
                 let ga = normalize_package_name(package);
                 bail!(
                     "selective updates are not supported yet (`{ga}`); run `sprocket update` to update all dependencies"
                 );
             }
-            let resolution = resolve_project(
-                &project,
+            let resolution = resolve_workspace_project(
+                &workspace,
                 ResolveFlags {
                     offline,
                     locked,
@@ -341,11 +424,51 @@ fn execute(cli: Cli, ui: Ui, offline: bool, locked: bool) -> Result<i32> {
                     args.format_version
                 );
             }
-            let project = Project::discover(manifest_path, target_dir)?;
-            metadata(&project, offline, locked, args.no_deps, ui)?;
+            let workspace = Workspace::discover(manifest_path, target_dir)?;
+            metadata(&workspace, offline, locked, args.no_deps, ui)?;
             Ok(0)
         }
     }
+}
+
+fn select_run_member(
+    workspace: &Workspace,
+    selected: &[usize],
+    bin: Option<&str>,
+) -> Result<usize> {
+    if selected.is_empty() {
+        bail!("no workspace member selected to run");
+    }
+    if selected.len() == 1 {
+        return Ok(selected[0]);
+    }
+    if let Some(bin) = bin {
+        let matches: Vec<usize> = selected
+            .iter()
+            .copied()
+            .filter(|index| {
+                let member = &workspace.members[*index];
+                member
+                    .manifest
+                    .bin
+                    .iter()
+                    .any(|target| target.name.as_deref() == Some(bin))
+                    || member.manifest.package.name == bin
+            })
+            .collect();
+        if matches.len() == 1 {
+            return Ok(matches[0]);
+        }
+        if matches.is_empty() {
+            bail!("no bin target named `{bin}` matched any selected workspace member");
+        }
+        bail!(
+            "bin target `{bin}` is ambiguous across selected workspace members; use `-p <package>`"
+        );
+    }
+    bail!(
+        "could not determine which workspace member to run; use `-p <package>` or run from a member directory"
+    );
 }
 
 fn normalize_package_name(package: &str) -> String {
@@ -358,6 +481,36 @@ fn normalize_package_name(package: &str) -> String {
     }
 }
 
+fn select_add_member(workspace: &Workspace, package: Option<&str>) -> Result<usize> {
+    if let Some(package) = package {
+        return workspace.member_index_by_name(package).ok_or_else(|| {
+            anyhow!(
+                "package ID specification `{package}` did not match any package in workspace `{}`",
+                workspace.root.display()
+            )
+        });
+    }
+    if let Some(index) = workspace.current_member {
+        return Ok(index);
+    }
+    if !workspace.has_workspace_manifest {
+        return Ok(0);
+    }
+    if let Some(index) = workspace
+        .members
+        .iter()
+        .position(|member| member.root == workspace.root)
+    {
+        return Ok(index);
+    }
+    if workspace.members.len() == 1 {
+        return Ok(0);
+    }
+    bail!(
+        "could not determine which workspace member to add dependencies to\n\nhelp: run inside a member directory or pass `--manifest-path <member>/Sprocket.toml`"
+    );
+}
+
 fn add_dependencies(
     manifest_path: Option<&Path>,
     target_dir: Option<&Path>,
@@ -366,12 +519,13 @@ fn add_dependencies(
     locked: bool,
     ui: Ui,
 ) -> Result<()> {
-    let mut project = Project::discover(manifest_path, target_dir)?;
+    let workspace = Workspace::discover(manifest_path, target_dir)?;
+    let member_index = select_add_member(&workspace, args.package.as_deref())?;
+    let project = &workspace.members[member_index];
     let manifest_file = &project.manifest_path;
     let original = std::fs::read_to_string(manifest_file)
         .with_context(|| format!("failed to read `{}`", manifest_file.display()))?;
-    let repositories = project.manifest.repository_urls()?;
-    let client = RepositoryClient::new(repositories, offline, ui);
+    let client = RepositoryClient::new(workspace.repositories.clone(), offline, ui);
 
     let mut additions = Vec::new();
     for raw in &args.dependencies {
@@ -418,10 +572,10 @@ fn add_dependencies(
     let updated = document.to_string();
     std::fs::write(manifest_file, &updated)
         .with_context(|| format!("failed to write `{}`", manifest_file.display()))?;
-    project.manifest = Manifest::load(&project.manifest_path)?;
 
-    let resolution_result = resolve_project(
-        &project,
+    let reloaded = Workspace::discover(Some(&workspace.manifest_path), target_dir)?;
+    let resolution_result = resolve_workspace_project(
+        &reloaded,
         ResolveFlags {
             offline,
             locked,
@@ -434,7 +588,6 @@ fn add_dependencies(
         Ok(resolution) => resolution,
         Err(error) => {
             let _ = std::fs::write(manifest_file, &original);
-            project.manifest = Manifest::load(&project.manifest_path)?;
             return Err(error);
         }
     };
@@ -586,11 +739,12 @@ fn create_package(
         .with_context(|| format!("failed to write `{}`", source_path.display()))?;
     std::fs::write(&manifest_path, manifest)
         .with_context(|| format!("failed to write `{}`", manifest_path.display()))?;
+    let in_workspace = register_in_workspace(&directory, ui)?;
     let gitignore = directory.join(".gitignore");
     if !gitignore.exists() {
         std::fs::write(&gitignore, "/target\n").context("failed to write .gitignore")?;
     }
-    if !matches!(vcs, Some("none")) && git_available(&directory) {
+    if !in_workspace && !matches!(vcs, Some("none")) && git_available(&directory) {
         let _ = Command::new("git")
             .args(["init", "--quiet"])
             .current_dir(&directory)
@@ -611,6 +765,90 @@ fn create_package(
         ),
     );
     Ok(())
+}
+
+fn register_in_workspace(directory: &Path, ui: Ui) -> Result<bool> {
+    let canonical_dir = directory
+        .canonicalize()
+        .with_context(|| format!("failed to resolve `{}`", directory.display()))?;
+    let Some(parent) = canonical_dir.parent() else {
+        return Ok(false);
+    };
+    let mut current = parent;
+    loop {
+        let manifest = current.join("Sprocket.toml");
+        if manifest.is_file() {
+            let text = std::fs::read_to_string(&manifest)
+                .with_context(|| format!("failed to read `{}`", manifest.display()))?;
+            let value: toml::Value = toml::from_str(&text)
+                .with_context(|| format!("failed to parse `{}`", manifest.display()))?;
+            let Some(workspace_value) = value.get("workspace") else {
+                return Ok(false);
+            };
+            let section: WorkspaceSection =
+                workspace_value.clone().try_into().with_context(|| {
+                    format!("failed to parse [workspace] in `{}`", manifest.display())
+                })?;
+            let relative = canonical_dir
+                .strip_prefix(current)
+                .map(|path| path.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_default();
+            if relative.is_empty() || relative == "." {
+                return Ok(false);
+            }
+            if section
+                .exclude
+                .iter()
+                .any(|pattern| crate::workspace::matches_member_pattern(pattern, &relative))
+            {
+                return Ok(true);
+            }
+            if section
+                .members
+                .iter()
+                .any(|pattern| crate::workspace::matches_member_pattern(pattern, &relative))
+            {
+                return Ok(true);
+            }
+            let mut document: toml_edit::DocumentMut = text
+                .parse()
+                .with_context(|| format!("failed to parse `{}`", manifest.display()))?;
+            let root = document.as_table_mut();
+            let workspace_table = root
+                .get_mut("workspace")
+                .and_then(toml_edit::Item::as_table_mut)
+                .ok_or_else(|| {
+                    anyhow!("`[workspace]` in `{}` is not a table", manifest.display())
+                })?;
+            if !workspace_table.contains_key("members") {
+                workspace_table.insert(
+                    "members",
+                    toml_edit::Item::Value(toml_edit::Value::Array(toml_edit::Array::new())),
+                );
+            }
+            let members = workspace_table
+                .get_mut("members")
+                .and_then(toml_edit::Item::as_array_mut)
+                .ok_or_else(|| {
+                    anyhow!(
+                        "`workspace.members` in `{}` is not an array",
+                        manifest.display()
+                    )
+                })?;
+            members.push(relative.as_str());
+            std::fs::write(&manifest, document.to_string())
+                .with_context(|| format!("failed to write `{}`", manifest.display()))?;
+            ui.verbose(&format!(
+                "Added `{relative}` to workspace members in `{}`",
+                manifest.display()
+            ));
+            return Ok(true);
+        }
+        match current.parent() {
+            Some(parent) => current = parent,
+            None => return Ok(false),
+        }
+    }
 }
 
 fn detect_java_edition() -> String {
@@ -777,12 +1015,18 @@ fn format_bytes(bytes: u64) -> String {
 }
 
 #[allow(clippy::too_many_lines)]
-fn metadata(project: &Project, offline: bool, locked: bool, no_deps: bool, ui: Ui) -> Result<()> {
+fn metadata(
+    workspace: &Workspace,
+    offline: bool,
+    locked: bool,
+    no_deps: bool,
+    ui: Ui,
+) -> Result<()> {
     let resolution = if no_deps {
         None
     } else {
-        Some(resolve_project(
-            project,
+        Some(resolve_workspace_project(
+            workspace,
             ResolveFlags {
                 offline,
                 locked,
@@ -792,100 +1036,174 @@ fn metadata(project: &Project, offline: bool, locked: bool, no_deps: bool, ui: U
             true,
         )?)
     };
-    let root_id = package_id(
-        &project.manifest.package.name,
-        &project.manifest.package.version,
-        None,
-        &project.root,
-    );
-    let root_dependencies: Vec<serde_json::Value> = project
-        .manifest
-        .dependencies
-        .keys()
-        .map(|key| dependency_json(key, None))
-        .chain(
-            project
-                .manifest
-                .dev_dependencies
-                .keys()
-                .map(|key| dependency_json(key, Some("dev"))),
-        )
-        .chain(
-            project
-                .manifest
-                .build_dependencies
-                .keys()
-                .map(|key| dependency_json(key, Some("build"))),
-        )
-        .collect();
 
-    let mut packages = vec![json!({
-        "name": project.manifest.package.name,
-        "version": project.manifest.package.version,
-        "id": root_id,
-        "license": project.manifest.package.license,
-        "license_file": null,
-        "description": project.manifest.package.description,
-        "source": null,
-        "dependencies": root_dependencies,
-        "targets": [{
-            "kind": ["lib"],
-            "crate_types": ["lib"],
-            "name": project.manifest.lib_name(),
-            "src_path": project.manifest.main_source_roots(&project.root).first().map(|path| path.display().to_string()),
-            "edition": project.manifest.package.edition,
-            "doc": true,
-            "doctest": false,
-            "test": true,
-        }],
-        "features": {},
-        "manifest_path": project.manifest_path.display().to_string(),
-        "metadata": null,
-        "publish": project.manifest.package.publish,
-        "authors": project.manifest.package.authors,
-        "categories": project.manifest.package.categories,
-        "keywords": project.manifest.package.keywords,
-        "readme": project.manifest.package.readme,
-        "repository": project.manifest.package.repository,
-        "homepage": project.manifest.package.homepage,
-        "documentation": project.manifest.package.documentation,
-        "edition": project.manifest.package.edition,
-        "links": null,
-        "default_run": null,
-        "rust_version": null,
-    })];
-
-    let mut nodes = Vec::new();
+    let mut id_by_name = std::collections::BTreeMap::new();
+    for member in &workspace.members {
+        id_by_name.insert(
+            member.manifest.package.name.clone(),
+            package_id(
+                &member.manifest.package.name,
+                &member.manifest.package.version,
+                None,
+                &member.root,
+            ),
+        );
+    }
     if let Some(resolution) = &resolution {
-        let mut id_by_name = std::collections::BTreeMap::new();
         for package in &resolution.lockfile.packages {
             if package.is_root() {
                 continue;
             }
-            let id = package_id(
-                &package.name,
-                &package.version,
-                package.source.as_deref(),
-                &project.root,
-            );
-            id_by_name.insert(package.name.clone(), id);
-        }
-        for package in &resolution.lockfile.packages {
-            if package.is_root() {
-                continue;
-            }
-            let id = id_by_name.get(&package.name).cloned().unwrap_or_else(|| {
+            id_by_name.insert(
+                package.name.clone(),
                 package_id(
                     &package.name,
                     &package.version,
                     package.source.as_deref(),
-                    &project.root,
+                    &workspace.root,
+                ),
+            );
+        }
+    }
+
+    let workspace_member_ids: Vec<String> = workspace
+        .members
+        .iter()
+        .map(|member| {
+            id_by_name
+                .get(&member.manifest.package.name)
+                .cloned()
+                .unwrap_or_default()
+        })
+        .collect();
+    let default_member_ids: Vec<String> = workspace
+        .default_members
+        .iter()
+        .filter_map(|index| workspace_member_ids.get(*index).cloned())
+        .collect();
+
+    let mut packages = Vec::new();
+    let mut nodes = Vec::new();
+    for member in &workspace.members {
+        let name = &member.manifest.package.name;
+        let id = id_by_name.get(name).cloned().unwrap_or_default();
+        let root_dependencies: Vec<serde_json::Value> = if let Some(resolution) = &resolution {
+            resolution
+                .lockfile
+                .packages
+                .iter()
+                .find(|package| package.is_root() && package.name == *name)
+                .map(|package| {
+                    package
+                        .dependencies
+                        .iter()
+                        .map(|dependency| dependency_json(dependency, None))
+                        .collect()
+                })
+                .unwrap_or_default()
+        } else {
+            member
+                .manifest
+                .dependencies
+                .keys()
+                .map(|key| dependency_json(key, None))
+                .chain(
+                    member
+                        .manifest
+                        .dev_dependencies
+                        .keys()
+                        .map(|key| dependency_json(key, Some("dev"))),
                 )
-            });
+                .chain(
+                    member
+                        .manifest
+                        .build_dependencies
+                        .keys()
+                        .map(|key| dependency_json(key, Some("build"))),
+                )
+                .collect()
+        };
+        packages.push(json!({
+            "name": name,
+            "version": member.manifest.package.version,
+            "id": id,
+            "license": member.manifest.package.license,
+            "license_file": null,
+            "description": member.manifest.package.description,
+            "source": null,
+            "dependencies": root_dependencies,
+            "targets": [{
+                "kind": ["lib"],
+                "crate_types": ["lib"],
+                "name": member.manifest.lib_name(),
+                "src_path": member
+                    .manifest
+                    .main_source_roots(&member.root)
+                    .first()
+                    .map(|path| path.display().to_string()),
+                "edition": member.manifest.package.edition,
+                "doc": true,
+                "doctest": false,
+                "test": true,
+            }],
+            "features": {},
+            "manifest_path": member.manifest_path.display().to_string(),
+            "metadata": null,
+            "publish": member.manifest.package.publish,
+            "authors": member.manifest.package.authors,
+            "categories": member.manifest.package.categories,
+            "keywords": member.manifest.package.keywords,
+            "readme": member.manifest.package.readme,
+            "repository": member.manifest.package.repository,
+            "homepage": member.manifest.package.homepage,
+            "documentation": member.manifest.package.documentation,
+            "edition": member.manifest.package.edition,
+            "links": null,
+            "default_run": null,
+            "rust_version": null,
+        }));
+        if let Some(resolution) = &resolution {
+            let dependencies = resolution
+                .lockfile
+                .packages
+                .iter()
+                .find(|package| package.is_root() && package.name == *name)
+                .map(|package| package.dependencies.clone())
+                .unwrap_or_default();
+            let dep_ids: Vec<String> = dependencies
+                .iter()
+                .filter_map(|dependency| id_by_name.get(dependency).cloned())
+                .collect();
+            let deps: Vec<serde_json::Value> = dependencies
+                .iter()
+                .filter_map(|dependency| {
+                    let dep_id = id_by_name.get(dependency)?;
+                    Some(json!({
+                        "name": dependency,
+                        "pkg": dep_id,
+                        "dep_kinds": [{"kind": null, "target": null}],
+                    }))
+                })
+                .collect();
+            nodes.push(json!({
+                "id": id,
+                "dependencies": dep_ids,
+                "deps": deps,
+                "features": [],
+            }));
+        }
+    }
+
+    if let Some(resolution) = &resolution {
+        for package in &resolution.lockfile.packages {
+            if package.is_root() {
+                continue;
+            }
+            let id = id_by_name.get(&package.name).cloned().unwrap_or_default();
             let deps: Vec<String> = package
                 .dependencies
                 .iter()
-                .filter_map(|name| id_by_name.get(name).cloned())
+                .filter_map(|dependency| id_by_name.get(dependency).cloned())
                 .collect();
             packages.push(json!({
                 "name": package.name,
@@ -895,17 +1213,7 @@ fn metadata(project: &Project, offline: bool, locked: bool, no_deps: bool, ui: U
                 "license_file": null,
                 "description": null,
                 "source": package.source,
-                "dependencies": package.dependencies.iter().map(|name| json!({
-                    "name": name,
-                    "req": "*",
-                    "kind": null,
-                    "rename": null,
-                    "optional": false,
-                    "uses_default_features": false,
-                    "features": [],
-                    "target": null,
-                    "registry": null,
-                })).collect::<Vec<_>>(),
+                "dependencies": package.dependencies.iter().map(|dependency| dependency_json(dependency, None)).collect::<Vec<_>>(),
                 "targets": [],
                 "features": {},
                 "manifest_path": null,
@@ -927,10 +1235,10 @@ fn metadata(project: &Project, offline: bool, locked: bool, no_deps: bool, ui: U
             nodes.push(json!({
                 "id": id,
                 "dependencies": deps,
-                "deps": package.dependencies.iter().filter_map(|name| {
-                    let dep_id = id_by_name.get(name)?;
+                "deps": package.dependencies.iter().filter_map(|dependency| {
+                    let dep_id = id_by_name.get(dependency)?;
                     Some(json!({
-                        "name": name,
+                        "name": dependency,
                         "pkg": dep_id,
                         "dep_kinds": [{"kind": null, "target": null}],
                     }))
@@ -938,51 +1246,24 @@ fn metadata(project: &Project, offline: bool, locked: bool, no_deps: bool, ui: U
                 "features": [],
             }));
         }
-        let root_dep_ids: Vec<String> = resolution
-            .lockfile
-            .packages
-            .iter()
-            .find(|package| package.is_root())
-            .map(|package| {
-                package
-                    .dependencies
-                    .iter()
-                    .filter_map(|name| id_by_name.get(name).cloned())
-                    .collect()
-            })
-            .unwrap_or_default();
-        let root_deps: Vec<serde_json::Value> = root_dep_ids
-            .iter()
-            .map(|id| {
-                json!({
-                    "name": id,
-                    "pkg": id,
-                    "dep_kinds": [{"kind": null, "target": null}],
-                })
-            })
-            .collect();
-        nodes.insert(
-            0,
-            json!({
-                "id": root_id,
-                "dependencies": root_dep_ids,
-                "deps": root_deps,
-                "features": [],
-            }),
-        );
     }
 
+    let root_id = if workspace.members.len() == 1 {
+        workspace_member_ids.first().cloned()
+    } else {
+        None
+    };
     let payload = json!({
         "packages": packages,
-        "workspace_members": [root_id],
-        "workspace_default_members": [root_id],
+        "workspace_members": workspace_member_ids,
+        "workspace_default_members": default_member_ids,
         "resolve": resolution.map(|_| json!({
             "nodes": nodes,
             "root": root_id,
         })),
-        "target_directory": project.target_dir.display().to_string(),
+        "target_directory": workspace.target_dir.display().to_string(),
         "version": 1,
-        "workspace_root": project.root.display().to_string(),
+        "workspace_root": workspace.root.display().to_string(),
         "metadata": null,
     });
     let serialized = serde_json::to_string_pretty(&payload)?;

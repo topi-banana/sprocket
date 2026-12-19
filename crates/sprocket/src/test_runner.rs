@@ -1,17 +1,19 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::Instant;
 
 use anyhow::{Context, Result, anyhow, bail};
 use sha2::{Digest, Sha256};
 
 use crate::build::{
-    BuildFlags, Project, build_package, jdk_tool, materialize_classpath, run_javac,
+    BuildFlags, BuildResult, JavacInvocation, Project, hash_path_content, jdk_tool,
+    materialize_classpath, run_javac,
 };
 use crate::repository::{RepositoryClient, sha256_file};
+use crate::resolver::Resolution;
 use crate::ui::Ui;
+use crate::workspace::Workspace;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TestFramework {
@@ -19,40 +21,46 @@ enum TestFramework {
     Junit5,
 }
 
-#[allow(clippy::too_many_lines)]
-pub(crate) fn run_tests(
+pub(crate) struct PreparedTests {
+    test_dir: PathBuf,
+    runner_dir: PathBuf,
+    runner_src_dir: PathBuf,
+    test_jars: Vec<PathBuf>,
+    discovered: Vec<(String, TestFramework)>,
+}
+
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+pub(crate) fn prepare_tests(
     project: &Project,
+    workspace: &Workspace,
+    resolution: &Resolution,
+    workspace_artifacts: &BTreeMap<String, PathBuf>,
+    build: &BuildResult,
     flags: BuildFlags,
     ui: Ui,
-    no_run: bool,
-    filter: Option<&str>,
-) -> Result<i32> {
-    let started = Instant::now();
-    let build = build_package(project, flags, ui)?;
+) -> Result<PreparedTests> {
     let test_sources = project.test_source_files()?;
     let test_resources = project.test_resource_files()?;
-    let test_dir = build.profile_dir.join("test-classes");
-    let generated_dir = build.profile_dir.join("generated-test-sources");
-    let fingerprint_dir = build.profile_dir.join(".sprocket");
+    let work_dir = build.profile_dir.clone();
+    let test_dir = work_dir.join("test-classes");
+    let generated_dir = work_dir.join("generated-test-sources");
+    let fingerprint_dir = work_dir.join(".sprocket");
     let test_fingerprint_file = fingerprint_dir.join("fingerprint-test");
 
-    let repositories = project.manifest.repository_urls()?;
-    let client = RepositoryClient::new(repositories, flags.offline, ui);
+    let client = RepositoryClient::new(workspace.repositories.clone(), flags.offline, ui);
     let test_jars = materialize_classpath(
-        project,
-        &build.resolution,
+        resolution,
         &build.classpaths.test,
         &client,
-        ui,
         true,
+        workspace_artifacts,
     )?;
     let processor_jars = materialize_classpath(
-        project,
-        &build.resolution,
+        resolution,
         &build.classpaths.processor,
         &client,
-        ui,
         true,
+        workspace_artifacts,
     )?;
 
     let release = project
@@ -67,13 +75,14 @@ pub(crate) fn run_tests(
         .unwrap_or_else(|| "UTF-8".to_owned());
     let test_fingerprint = compute_test_fingerprint(
         project,
-        &build.resolution,
+        resolution,
         &build.classpaths.test,
         &build.jar_path,
         &test_sources,
         &test_resources,
         release.as_deref(),
         &encoding,
+        workspace_artifacts,
     )?;
     let previous = std::fs::read_to_string(&test_fingerprint_file).ok();
     let fresh_test = previous.as_deref() == Some(test_fingerprint.as_str())
@@ -117,7 +126,7 @@ pub(crate) fn run_tests(
         if project.manifest.build.parameters.unwrap_or(true) {
             extra_args.push("-parameters".to_owned());
         }
-        let invocation = crate::build::JavacInvocation {
+        let invocation = JavacInvocation {
             output_dir: &test_dir,
             generated_dir: Some(&generated_dir),
             source_files: &test_sources,
@@ -141,12 +150,36 @@ pub(crate) fn run_tests(
         })?;
     }
 
-    ui.finish(if flags.release { "release" } else { "dev" }, started);
-
-    if no_run {
-        return Ok(0);
+    let mut discovered = Vec::new();
+    for file in &test_sources {
+        if let Some(test_class) = discover_test_class(file)? {
+            discovered.push(test_class);
+        }
     }
 
+    let runner_dir = fingerprint_dir.join("runner-classes");
+    let runner_src_dir = fingerprint_dir.join("runner-src");
+    Ok(PreparedTests {
+        test_dir,
+        runner_dir,
+        runner_src_dir,
+        test_jars,
+        discovered,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_lines)]
+pub(crate) fn execute_tests(
+    project: &Project,
+    workspace: &Workspace,
+    resolution: &Resolution,
+    build: &BuildResult,
+    prepared: &PreparedTests,
+    flags: BuildFlags,
+    ui: Ui,
+    filter: Option<&str>,
+) -> Result<bool> {
     let source_display = project
         .manifest
         .test_source_roots(&project.root)
@@ -160,9 +193,11 @@ pub(crate) fn run_tests(
                     .to_string()
             },
         );
-    let test_dir_display = test_dir
+    let test_dir_display = prepared
+        .test_dir
         .strip_prefix(&project.root)
-        .unwrap_or(&test_dir)
+        .or_else(|_| prepared.test_dir.strip_prefix(&workspace.root))
+        .unwrap_or(&prepared.test_dir)
         .display()
         .to_string();
     ui.status(
@@ -170,51 +205,51 @@ pub(crate) fn run_tests(
         &format!("unittests {source_display} ({test_dir_display})"),
     );
 
-    let mut discovered = Vec::new();
-    for file in &test_sources {
-        if let Some(test_class) = discover_test_class(file)? {
-            discovered.push(test_class);
-        }
-    }
-
-    if discovered.is_empty() {
+    if prepared.discovered.is_empty() {
         print_empty_test_summary();
-        return Ok(0);
+        return Ok(true);
     }
 
-    let has_junit4 = build.resolution.lockfile.find("junit:junit").is_some()
-        || discovered
+    let has_junit4 = resolution.lockfile.find("junit:junit").is_some()
+        || prepared
+            .discovered
             .iter()
             .any(|(_, framework)| *framework == TestFramework::Junit4);
 
-    let runner_dir = fingerprint_dir.join("runner-classes");
-    let runner_src_dir = fingerprint_dir.join("runner-src");
-    std::fs::create_dir_all(&runner_dir).ok();
-    std::fs::create_dir_all(&runner_src_dir).ok();
+    std::fs::create_dir_all(&prepared.runner_dir).ok();
+    std::fs::create_dir_all(&prepared.runner_src_dir).ok();
 
     let mut failure = false;
-    let junit4_classes: Vec<String> = discovered
+    let junit4_classes: Vec<String> = prepared
+        .discovered
         .iter()
         .filter(|(_, framework)| *framework == TestFramework::Junit4)
         .map(|(name, _)| name.clone())
         .collect();
-    let junit5_classes: Vec<String> = discovered
+    let junit5_classes: Vec<String> = prepared
+        .discovered
         .iter()
         .filter(|(_, framework)| *framework == TestFramework::Junit5)
         .map(|(name, _)| name.clone())
         .collect();
 
     if !junit4_classes.is_empty() && has_junit4 {
-        let source = runner_src_dir.join("SprocketJUnit4Runner.java");
+        let source = prepared.runner_src_dir.join("SprocketJUnit4Runner.java");
         std::fs::write(&source, JUNIT4_RUNNER_SOURCE).context("failed to write JUnit 4 runner")?;
-        compile_runner(project, ui, &source, &runner_dir, &test_jars)?;
+        compile_runner(
+            project,
+            ui,
+            &source,
+            &prepared.runner_dir,
+            &prepared.test_jars,
+        )?;
         let status = run_java_runner(
             project,
             ui,
-            &runner_dir,
-            &test_dir,
+            &prepared.runner_dir,
+            &prepared.test_dir,
             &build.classes_dir,
-            &test_jars,
+            &prepared.test_jars,
             "SprocketJUnit4Runner",
             &junit4_classes,
             filter,
@@ -224,6 +259,7 @@ pub(crate) fn run_tests(
         }
     }
     if !junit5_classes.is_empty() {
+        let client = RepositoryClient::new(workspace.repositories.clone(), flags.offline, ui);
         let mut extra_jars = Vec::new();
         if !build
             .classpaths
@@ -231,12 +267,11 @@ pub(crate) fn run_tests(
             .iter()
             .any(|entry| entry.artifact == "junit-platform-launcher")
         {
-            let platform_version = find_junit_platform_version(&build.resolution)
-                .ok_or_else(|| {
-                    anyhow!(
-                        "tests use JUnit 5, but no JUnit Platform version could be determined from dependencies\n\nhelp: add `org.junit.platform:junit-platform-launcher` to [dev-dependencies]"
-                    )
-                })?;
+            let platform_version = find_junit_platform_version(resolution).ok_or_else(|| {
+                anyhow!(
+                    "tests use JUnit 5, but no JUnit Platform version could be determined from dependencies\n\nhelp: add `org.junit.platform:junit-platform-launcher` to [dev-dependencies]"
+                )
+            })?;
             let launcher = client
                 .ensure_artifact(
                     "org.junit.platform",
@@ -253,16 +288,16 @@ pub(crate) fn run_tests(
                 })?;
             extra_jars.push(launcher.path);
         }
-        let mut compile_jars = test_jars;
+        let mut compile_jars = prepared.test_jars.clone();
         compile_jars.extend(extra_jars.iter().cloned());
-        let source = runner_src_dir.join("SprocketJUnit5Runner.java");
+        let source = prepared.runner_src_dir.join("SprocketJUnit5Runner.java");
         std::fs::write(&source, JUNIT5_RUNNER_SOURCE).context("failed to write JUnit 5 runner")?;
-        compile_runner(project, ui, &source, &runner_dir, &compile_jars)?;
+        compile_runner(project, ui, &source, &prepared.runner_dir, &compile_jars)?;
         let status = run_java_runner(
             project,
             ui,
-            &runner_dir,
-            &test_dir,
+            &prepared.runner_dir,
+            &prepared.test_dir,
             &build.classes_dir,
             &compile_jars,
             "SprocketJUnit5Runner",
@@ -273,10 +308,7 @@ pub(crate) fn run_tests(
             failure = true;
         }
     }
-    if failure {
-        bail!("test failed, to rerun pass `sprocket test`");
-    }
-    Ok(0)
+    Ok(!failure)
 }
 
 fn print_empty_test_summary() {
@@ -363,13 +395,14 @@ fn find_junit_platform_version(resolution: &crate::resolver::Resolution) -> Opti
 #[allow(clippy::too_many_arguments)]
 fn compute_test_fingerprint(
     project: &Project,
-    resolution: &crate::resolver::Resolution,
+    resolution: &Resolution,
     test_entries: &[crate::classpath::ClasspathEntry],
     main_jar: &Path,
     test_sources: &[PathBuf],
     test_resources: &[(PathBuf, PathBuf)],
     release: Option<&str>,
     encoding: &str,
+    workspace_artifacts: &BTreeMap<String, PathBuf>,
 ) -> Result<String> {
     let mut hasher = Sha256::new();
     hash_str(&mut hasher, "sprocket-test-fingerprint-v1");
@@ -388,7 +421,14 @@ fn compute_test_fingerprint(
         hash_str(&mut hasher, &entry.version);
         hash_str(&mut hasher, entry.classifier.as_deref().unwrap_or(""));
         hash_str(&mut hasher, &entry.kind);
-        if let Some(package) = resolution
+        if let Some(member) = &entry.workspace_member {
+            hash_str(&mut hasher, "workspace");
+            hash_str(&mut hasher, member);
+            if let Some(path) = workspace_artifacts.get(member) {
+                hash_str(&mut hasher, &path.to_string_lossy());
+                hash_path_content(&mut hasher, path)?;
+            }
+        } else if let Some(package) = resolution
             .lockfile
             .find(&format!("{}:{}", entry.group, entry.artifact))
         {

@@ -117,6 +117,74 @@ Non-standard layouts are configured through `[lib]` and `[test]`. Annotation
 processor output is written to `target/<profile>/generated-sources`, and test
 classes are written to `target/<profile>/test-classes`.
 
+## Multi-project builds
+
+Gradle multi-project builds map to a Cargo/Sprocket workspace. Replace the
+root `settings.gradle` / `build.gradle` project list with a virtual workspace
+manifest, and keep a `Sprocket.toml` in each module directory:
+
+```groovy
+// settings.gradle
+include 'lib', 'app'
+// app/build.gradle
+dependencies {
+    implementation project(':lib')
+}
+```
+
+```toml
+# Sprocket.toml at the repository root
+[workspace]
+members = ["lib", "app"]
+
+# lib/Sprocket.toml
+[package]
+name = "lib"
+version = "1.0.0"
+edition = "21"
+
+# app/Sprocket.toml
+[package]
+name = "app"
+version = "1.0.0"
+edition = "21"
+main-class = "com.example.App"
+
+[dependencies]
+lib = { path = "../lib" }
+```
+
+Shared versions and Java settings can be inherited through
+`[workspace.package]` and `[workspace.dependencies]`:
+
+```toml
+[workspace.package]
+version = "1.0.0"
+edition = "21"
+
+[workspace.dependencies]
+"com.google.guava:guava" = "33.4.0-jre"
+```
+
+```toml
+# member Sprocket.toml
+[package]
+name = "app"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+"com.google.guava:guava" = { workspace = true }
+```
+
+Gradle configurations inside a member map to the same manifest sections as a
+single-project build. `project(':lib')` becomes `lib = { path = "../lib" }`.
+Build all default members from the workspace root with `sprocket build`, build
+everything with `sprocket build --workspace`, or select a member with
+`-p <name>`. The workspace shares one `Sprocket.lock` and one `target/`
+directory. `sprocket test` builds internal dev/test dependencies first and
+runs each selected member's tests.
+
 ## Tests
 
 `Sprocket.toml` uses `[dev-dependencies]` for test libraries. `sprocket test`
@@ -129,8 +197,9 @@ classpath. Use `sprocket test <filter>` to filter by class or method name and
 
 ## Scope and limitations
 
-Sprocket currently builds single-package projects. Gradle multi-project builds
-and `[workspace]` manifests are not yet supported. Groovy/Kotlin code
-generation, Maven resource filtering templates, and custom Gradle plugins are
-outside the core build path; generate those files ahead of time and point
-`[lib] paths` at them if needed.
+Groovy/Kotlin code generation, Maven resource filtering templates, and custom
+Gradle plugins are outside the core build path; generate those files ahead of
+time and point `[lib] paths` at them if needed. Version catalogs and
+`platform(...)` BOM constraints still need concrete versions in manifests
+(transitive parent POMs and BOM imports found inside published POMs are
+resolved automatically).

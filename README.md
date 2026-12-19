@@ -31,8 +31,10 @@ Hello, world!
 | `sprocket update` | Re-resolve dynamic version requirements and update the lock file |
 | `sprocket metadata` | Print the resolved dependency graph as Cargo-like JSON |
 
-Global flags mirror Cargo: `-q/--quiet`, `-v/--verbose`, `--color`,
-`--manifest-path`, `--target-dir`, `--offline`, `--locked`, and `--frozen`.
+Workspace-aware commands accept Cargo's selection flags: `-p/--package <SPEC>`
+and `--workspace` (alias `--all`). Global flags mirror Cargo: `-q/--quiet`,
+`-v/--verbose`, `--color`, `--manifest-path`, `--target-dir`, `--offline`,
+`--locked`, and `--frozen`.
 Downloads and dependency resolution display `indicatif` progress bars on a
 terminal. Status lines use Cargo's right-aligned layout and colors.
 
@@ -140,10 +142,87 @@ dependency jars on `--module-path`.
 
 Build artifacts live under `target/<profile>/`: compiled classes in
 `classes/` (or `test-classes/`), the packaged jar in `<lib-name>.jar`, and
-incremental fingerprints in `.sprocket/`. `--release` selects the `release`
+incremental fingerprints in `.sprocket/`. In a workspace, member-specific
+directories live under `target/<profile>/<member>/`, with jars alongside each
+other in `target/<profile>/`. `--release` selects the `release`
 profile (`target/release/`), while the default profile is `target/debug/`.
 The entire build is skipped when sources, resources, compiler options, and the
 dependency classpath are unchanged.
+
+
+## Workspaces
+
+Sprocket supports Cargo-style workspaces. A virtual workspace root has a
+`Sprocket.toml` containing only `[workspace]`; every member has its own
+`Sprocket.toml` in a directory listed by `members`:
+
+```toml
+# Sprocket.toml at the workspace root
+[workspace]
+members = ["lib", "app", "modules/*"]
+exclude = ["modules/experimental"]
+default-members = ["app"]
+```
+
+`members` accepts explicit relative directories and `*`/`**`/`?` glob
+patterns. A workspace root may also have its own `[package]` section; the root
+package is then a member too.
+
+Shared configuration can be inherited by members (Cargo syntax):
+
+```toml
+# workspace root Sprocket.toml
+[workspace.package]
+version = "1.0.0"
+edition = "21"
+
+[workspace.dependencies]
+"com.google.guava:guava" = "33.4.0-jre"
+
+# lib/Sprocket.toml
+[package]
+name = "lib"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+"com.google.guava:guava" = { workspace = true }
+```
+
+Members can depend on each other with Cargo-style path dependencies. The
+dependency name is the target member's package name:
+
+```toml
+# app/Sprocket.toml
+[dependencies]
+lib = { path = "../lib" }
+
+[dev-dependencies]
+test-support = { path = "../test-support" }
+```
+
+Workspace behaviour:
+
+- A single shared `Sprocket.lock` is written at the workspace root and locks
+  all members and their external Maven dependencies together.
+- All build artifacts go under the workspace root's `target/<profile>/`.
+  Member class outputs and fingerprints are namespaced under
+  `target/<profile>/<member>/`, while jars are written to
+  `target/<profile>/<jar-name>.jar`.
+- Building a member automatically builds its workspace path dependencies in
+  topological order first; cycles and undeclared path dependencies are errors.
+- Compile/runtime dependencies of a workspace dependency propagate to its
+  consumers; dev- and build-dependencies do not propagate. `sprocket test`
+  builds internal test dependencies before compiling tests.
+- At a virtual workspace root, `sprocket build`, `check`, and `test` operate on
+  `default-members` (all members if not specified). Running from a member
+  directory operates on that member. Use `-p <package>` or `--workspace` to
+  select members explicitly.
+- `sprocket new <dir>` inside a workspace adds the new package to
+  `workspace.members` when it is not already covered by a glob; `sprocket add`
+  operates on the current member (or `-p <package>` at the workspace root).
+- `sprocket run` requires exactly one selected member when no `--bin` uniquely
+  identifies one; run from the member directory or use `-p <package>`.
 
 ## `Sprocket.lock`
 

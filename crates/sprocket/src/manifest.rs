@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
@@ -26,19 +26,39 @@ pub(crate) struct Manifest {
         rename = "annotation-processors",
         alias = "annotation_processors"
     )]
-    pub(crate) annotation_processors: BTreeMap<String, DependencySpec>,
+    annotation_processors: BTreeMap<String, DependencySpec>,
     #[serde(default)]
-    pub(crate) repositories: Option<RepositoriesSpec>,
+    repositories: Option<RepositoriesSpec>,
     #[serde(default)]
-    pub(crate) lib: Option<LibConfig>,
+    lib: Option<LibConfig>,
     #[serde(default)]
     pub(crate) bin: Vec<BinConfig>,
     #[serde(default)]
     pub(crate) build: BuildConfig,
     #[serde(default)]
-    pub(crate) test: TestConfig,
+    test: TestConfig,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+pub(crate) struct WorkspaceSection {
     #[serde(default)]
-    pub(crate) workspace: Option<toml::Value>,
+    pub(crate) members: Vec<String>,
+    #[serde(default)]
+    pub(crate) exclude: Vec<String>,
+    #[serde(default, rename = "default-members", alias = "default_members")]
+    pub(crate) default_members: Vec<String>,
+    #[serde(default)]
+    pub(crate) dependencies: BTreeMap<String, toml::Value>,
+    #[serde(default)]
+    pub(crate) package: BTreeMap<String, toml::Value>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct WorkspaceDefaults {
+    pub(crate) package: BTreeMap<String, toml::Value>,
+    pub(crate) dependencies: BTreeMap<String, toml::Value>,
+    pub(crate) repositories: Option<toml::Value>,
+    pub(crate) root: PathBuf,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -53,7 +73,7 @@ pub(crate) struct Package {
         alias = "java",
         alias = "java_version"
     )]
-    pub(crate) java_version: Option<String>,
+    java_version: Option<String>,
     #[serde(default)]
     pub(crate) description: Option<String>,
     #[serde(default)]
@@ -122,23 +142,27 @@ pub(crate) enum DependencySpec {
 #[derive(Debug, Clone, Deserialize, Default)]
 pub(crate) struct DependencyTable {
     #[serde(default)]
-    pub(crate) version: Option<String>,
+    version: Option<String>,
     #[serde(default)]
-    pub(crate) group: Option<String>,
+    group: Option<String>,
     #[serde(default, alias = "name")]
-    pub(crate) artifact: Option<String>,
+    artifact: Option<String>,
     #[serde(default)]
-    pub(crate) scope: Option<String>,
+    scope: Option<String>,
     #[serde(default)]
-    pub(crate) classifier: Option<String>,
+    classifier: Option<String>,
     #[serde(default, rename = "type", alias = "packaging")]
-    pub(crate) kind: Option<String>,
+    kind: Option<String>,
     #[serde(default, alias = "exclusions", alias = "exclude")]
-    pub(crate) excludes: Vec<ExclusionSpec>,
+    excludes: Vec<ExclusionSpec>,
     #[serde(default)]
-    pub(crate) transitive: Option<bool>,
+    transitive: Option<bool>,
     #[serde(default)]
-    pub(crate) force: bool,
+    force: bool,
+    #[serde(default)]
+    path: Option<String>,
+    #[serde(default)]
+    workspace: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -164,6 +188,7 @@ pub(crate) struct NormalizedDependency {
     pub(crate) exclusions: Vec<Exclusion>,
     pub(crate) transitive: bool,
     pub(crate) force: bool,
+    pub(crate) path: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -181,10 +206,23 @@ impl Exclusion {
 }
 
 impl Manifest {
-    pub(crate) fn load(path: &Path) -> Result<Self> {
+    pub(crate) fn load_with_workspace(
+        path: &Path,
+        defaults: Option<&WorkspaceDefaults>,
+    ) -> Result<Self> {
         let text = std::fs::read_to_string(path)
             .with_context(|| format!("failed to read manifest at `{}`", path.display()))?;
-        let manifest: Self = toml::from_str(&text)
+        let mut value: toml::Value = toml::from_str(&text)
+            .with_context(|| format!("failed to parse manifest at `{}`", path.display()))?;
+        if let Some(defaults) = defaults {
+            let root = value.as_table_mut().ok_or_else(|| {
+                anyhow::anyhow!("manifest at `{}` must be a TOML table", path.display())
+            })?;
+            apply_workspace_defaults(root, defaults)
+                .with_context(|| format!("failed to parse manifest at `{}`", path.display()))?;
+        }
+        let manifest: Self = value
+            .try_into()
             .with_context(|| format!("failed to parse manifest at `{}`", path.display()))?;
         manifest
             .validate()
@@ -192,7 +230,7 @@ impl Manifest {
         Ok(manifest)
     }
 
-    pub(crate) fn validate(&self) -> Result<()> {
+    fn validate(&self) -> Result<()> {
         let name = &self.package.name;
         if name.trim().is_empty()
             || name.contains(['/', '\\', ':', '\0'])
@@ -204,18 +242,19 @@ impl Manifest {
         if self.package.version.trim().is_empty() {
             bail!("package version must not be empty");
         }
-        if self.workspace.is_some() {
-            bail!("workspace manifests are not supported yet; create a package manifest instead");
-        }
         Ok(())
     }
 
     pub(crate) fn repository_urls(&self) -> Result<Vec<String>> {
+        Self::repository_urls_from_spec(self.repositories.as_ref())
+    }
+
+    fn repository_urls_from_spec(spec: Option<&RepositoriesSpec>) -> Result<Vec<String>> {
         let mut urls: Vec<String> = Vec::new();
         let mut include_central = true;
         let mut central_first = false;
 
-        if let Some(spec) = &self.repositories {
+        if let Some(spec) = spec {
             match spec {
                 RepositoriesSpec::Url(url) => push_repo_url(&mut urls, url)?,
                 RepositoriesSpec::List(items) => {
@@ -435,13 +474,13 @@ pub(crate) fn normalize_url(url: &str) -> String {
 #[derive(Debug, Clone, Deserialize, Default)]
 pub(crate) struct LibConfig {
     #[serde(default)]
-    pub(crate) name: Option<String>,
+    name: Option<String>,
     #[serde(default)]
-    pub(crate) path: Option<String>,
+    path: Option<String>,
     #[serde(default, alias = "source-dirs", alias = "source_dirs")]
-    pub(crate) paths: Vec<String>,
+    paths: Vec<String>,
     #[serde(default, deserialize_with = "deserialize_optional_string_or_vec")]
-    pub(crate) resources: Option<Vec<String>>,
+    resources: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -462,7 +501,7 @@ pub(crate) struct BinConfig {
 #[derive(Debug, Clone, Deserialize, Default)]
 pub(crate) struct BuildConfig {
     #[serde(default)]
-    pub(crate) release: Option<String>,
+    release: Option<String>,
     #[serde(default, alias = "javac-args", alias = "javac_args", alias = "args")]
     pub(crate) javac_args: Vec<String>,
     #[serde(default)]
@@ -481,11 +520,11 @@ pub(crate) struct BuildConfig {
 #[derive(Debug, Clone, Deserialize, Default)]
 pub(crate) struct TestConfig {
     #[serde(default)]
-    pub(crate) path: Option<String>,
+    path: Option<String>,
     #[serde(default, alias = "source-dirs", alias = "source_dirs")]
-    pub(crate) paths: Vec<String>,
+    paths: Vec<String>,
     #[serde(default, deserialize_with = "deserialize_optional_string_or_vec")]
-    pub(crate) resources: Option<Vec<String>>,
+    resources: Option<Vec<String>>,
 }
 
 fn deserialize_optional_string_or_vec<'de, D>(
@@ -508,6 +547,7 @@ where
     })
 }
 
+#[allow(clippy::too_many_lines)]
 fn normalize_dependency(
     key: &str,
     spec: &DependencySpec,
@@ -516,7 +556,7 @@ fn normalize_dependency(
     let key = key.trim();
     let (key_group, key_artifact, key_version) = parse_dependency_key(key);
 
-    let (version, group, artifact, scope, classifier, kind, excludes, transitive, force) =
+    let (version, group, artifact, scope, classifier, kind, excludes, transitive, force, path) =
         match spec {
             DependencySpec::Version(version) => (
                 Some(version.trim().to_owned()),
@@ -528,8 +568,14 @@ fn normalize_dependency(
                 Vec::new(),
                 true,
                 false,
+                None,
             ),
             DependencySpec::Table(table) => {
+                if table.workspace {
+                    bail!(
+                        "dependency `{key}` in [{section}] inherits from workspace.dependencies, but no workspace root was found"
+                    );
+                }
                 let version = table
                     .version
                     .as_deref()
@@ -566,6 +612,12 @@ fn normalize_dependency(
                     table.excludes.clone(),
                     table.transitive.unwrap_or(true),
                     table.force,
+                    table
+                        .path
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|value| !value.is_empty())
+                        .map(str::to_owned),
                 )
             }
         };
@@ -596,6 +648,9 @@ fn normalize_dependency(
             bail!("dependency `{key}` in [{section}] has an empty version");
         }
     }
+    if path.is_none() && version.is_none() {
+        bail!("dependency `{key}` in [{section}] is missing a version");
+    }
 
     let mut exclusions = Vec::with_capacity(excludes.len());
     for exclusion in excludes {
@@ -612,6 +667,7 @@ fn normalize_dependency(
         exclusions,
         transitive,
         force,
+        path,
     })
 }
 
@@ -685,6 +741,99 @@ fn normalize_exclusion(exclusion: &ExclusionSpec) -> Result<Exclusion> {
             })
         }
     }
+}
+
+fn apply_workspace_defaults(root: &mut toml::Table, defaults: &WorkspaceDefaults) -> Result<()> {
+    if !root.contains_key("repositories")
+        && let Some(repositories) = &defaults.repositories
+    {
+        root.insert("repositories".to_owned(), repositories.clone());
+    }
+    if let Some(package) = root.get_mut("package").and_then(toml::Value::as_table_mut) {
+        for (key, value) in package.iter_mut() {
+            if is_workspace_inherit(value) {
+                let inherited = defaults.package.get(key).cloned().ok_or_else(|| {
+                    anyhow::anyhow!(
+                        "field `package.{key}` inherits from workspace.package, but `{key}` is not defined there"
+                    )
+                })?;
+                *value = inherited;
+            }
+        }
+    }
+    for section in [
+        "dependencies",
+        "dev-dependencies",
+        "dev_dependencies",
+        "test-dependencies",
+        "test_dependencies",
+        "build-dependencies",
+        "build_dependencies",
+        "annotation-processors",
+        "annotation_processors",
+    ] {
+        if let Some(dependencies) = root.get_mut(section).and_then(toml::Value::as_table_mut) {
+            for (key, value) in dependencies.iter_mut() {
+                let Some(table) = value.as_table() else {
+                    continue;
+                };
+                if table
+                    .get("workspace")
+                    .and_then(toml::Value::as_bool)
+                    .unwrap_or(false)
+                {
+                    let base = defaults.dependencies.get(key).cloned().ok_or_else(|| {
+                        anyhow::anyhow!(
+                            "dependency `{key}` in [{section}] inherits from workspace.dependencies, but `{key}` is not defined there"
+                        )
+                    })?;
+                    *value = merge_workspace_dependency(base, table, &defaults.root)?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn is_workspace_inherit(value: &toml::Value) -> bool {
+    value
+        .as_table()
+        .and_then(|table| table.get("workspace"))
+        .and_then(toml::Value::as_bool)
+        .unwrap_or(false)
+}
+
+fn merge_workspace_dependency(
+    base: toml::Value,
+    member_overrides: &toml::Table,
+    workspace_root: &Path,
+) -> Result<toml::Value> {
+    let mut merged = match base {
+        toml::Value::String(version) => {
+            let mut table = toml::Table::new();
+            table.insert("version".to_owned(), toml::Value::String(version));
+            table
+        }
+        toml::Value::Table(table) => table,
+        _ => anyhow::bail!("workspace dependency must be a version string or table"),
+    };
+    for (key, value) in member_overrides {
+        if key == "workspace" {
+            continue;
+        }
+        merged.insert(key.clone(), value.clone());
+    }
+    if let Some(toml::Value::String(path)) = merged.get("path") {
+        let path = Path::new(path);
+        if !path.is_absolute() {
+            let absolute = workspace_root.join(path);
+            merged.insert(
+                "path".to_owned(),
+                toml::Value::String(absolute.to_string_lossy().into_owned()),
+            );
+        }
+    }
+    Ok(toml::Value::Table(merged))
 }
 
 pub(crate) fn lookup_alias(name: &str) -> Option<(&'static str, &'static str)> {

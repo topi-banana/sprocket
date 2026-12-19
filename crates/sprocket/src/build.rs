@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -14,79 +14,45 @@ use crate::classpath::{ClasspathEntry, Classpaths, compute_classpaths};
 use crate::lockfile::Lockfile;
 use crate::manifest::Manifest;
 use crate::repository::{RepositoryClient, artifact_details, packaging_artifact, sha256_file};
-use crate::resolver::{Resolution, ResolveOptions, resolve};
+use crate::resolver::{
+    DependencySection, Resolution, ResolveOptions, collect_member_requirements, resolve_workspace,
+};
 use crate::ui::Ui;
+use crate::workspace::Workspace;
 
-pub(crate) const PROFILE_DEV: &str = "debug";
-pub(crate) const PROFILE_RELEASE: &str = "release";
+const PROFILE_DEV: &str = "debug";
+const PROFILE_RELEASE: &str = "release";
 
 #[derive(Debug, Clone)]
 pub(crate) struct Project {
     pub(crate) root: PathBuf,
     pub(crate) manifest_path: PathBuf,
     pub(crate) manifest: Manifest,
-    pub(crate) target_dir: PathBuf,
-    pub(crate) lock_path: PathBuf,
+    target_dir: PathBuf,
+    pub(crate) repositories: Vec<String>,
+    pub(crate) namespaced: bool,
 }
 
 impl Project {
-    pub(crate) fn discover(
-        manifest_path: Option<&Path>,
-        target_dir: Option<&Path>,
-    ) -> Result<Self> {
-        let manifest_path = match manifest_path {
-            Some(path) => {
-                let path = if path.is_dir() || path.extension().is_none() {
-                    path.join("Sprocket.toml")
-                } else {
-                    path.to_path_buf()
-                };
-                if !path.is_file() {
-                    bail!("manifest path `{}` does not exist", path.display());
-                }
-                path.canonicalize().with_context(|| {
-                    format!("failed to resolve manifest path `{}`", path.display())
-                })?
-            }
-            None => find_manifest()?,
-        };
-        let root = manifest_path
-            .parent()
-            .ok_or_else(|| {
-                anyhow!(
-                    "manifest path `{}` has no parent directory",
-                    manifest_path.display()
-                )
-            })?
-            .to_path_buf();
-        let manifest = Manifest::load(&manifest_path)?;
-        let target_dir = if let Some(target_dir) = target_dir {
-            if target_dir.is_absolute() {
-                target_dir.to_path_buf()
-            } else {
-                root.join(target_dir)
-            }
-        } else if let Some(target_dir) = std::env::var_os("SPROCKET_TARGET_DIR") {
-            let path = PathBuf::from(target_dir);
-            if path.is_absolute() {
-                path
-            } else {
-                root.join(path)
-            }
-        } else {
-            root.join("target")
-        };
-        let lock_path = manifest_path.with_file_name("Sprocket.lock");
-        Ok(Self {
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) const fn new_member(
+        root: PathBuf,
+        manifest_path: PathBuf,
+        manifest: Manifest,
+        target_dir: PathBuf,
+        namespaced: bool,
+    ) -> Self {
+        Self {
             root,
             manifest_path,
             manifest,
             target_dir,
-            lock_path,
-        })
+            repositories: Vec::new(),
+            namespaced,
+        }
     }
 
-    pub(crate) fn profile_dir(&self, release: bool) -> PathBuf {
+    fn global_profile_dir(&self, release: bool) -> PathBuf {
         self.target_dir.join(if release {
             PROFILE_RELEASE
         } else {
@@ -94,11 +60,20 @@ impl Project {
         })
     }
 
-    pub(crate) fn main_source_files(&self) -> Result<Vec<PathBuf>> {
+    pub(crate) fn work_dir(&self, release: bool) -> PathBuf {
+        let profile_dir = self.global_profile_dir(release);
+        if self.namespaced {
+            profile_dir.join(&self.manifest.package.name)
+        } else {
+            profile_dir
+        }
+    }
+
+    fn main_source_files(&self) -> Result<Vec<PathBuf>> {
         collect_files(&self.manifest.main_source_roots(&self.root), &["java"])
     }
 
-    pub(crate) fn main_resource_files(&self) -> Result<Vec<(PathBuf, PathBuf)>> {
+    fn main_resource_files(&self) -> Result<Vec<(PathBuf, PathBuf)>> {
         collect_resource_files(&self.manifest.main_resource_roots(&self.root))
     }
 
@@ -108,28 +83,6 @@ impl Project {
 
     pub(crate) fn test_resource_files(&self) -> Result<Vec<(PathBuf, PathBuf)>> {
         collect_resource_files(&self.manifest.test_resource_roots(&self.root))
-    }
-}
-
-fn find_manifest() -> Result<PathBuf> {
-    let cwd = std::env::current_dir().context("failed to determine current directory")?;
-    let mut directory = cwd.as_path();
-    loop {
-        let candidate = directory.join("Sprocket.toml");
-        if candidate.is_file() {
-            return candidate
-                .canonicalize()
-                .with_context(|| format!("failed to resolve manifest `{}`", candidate.display()));
-        }
-        match directory.parent() {
-            Some(parent) => directory = parent,
-            None => {
-                bail!(
-                    "could not find `Sprocket.toml` in `{}` or any parent directory",
-                    cwd.display()
-                )
-            }
-        }
     }
 }
 
@@ -208,16 +161,35 @@ pub(crate) struct ResolveFlags {
     pub(crate) update: bool,
 }
 
-pub(crate) fn resolve_project(
-    project: &Project,
+pub(crate) fn resolve_workspace_project(
+    workspace: &Workspace,
     flags: ResolveFlags,
     ui: Ui,
     write_lock: bool,
 ) -> Result<Resolution> {
-    let existing = Lockfile::load(&project.lock_path)?;
-    if flags.locked {
-        if let Some(existing) = &existing {
-            for requirement in crate::resolver::collect_direct_requirements(&project.manifest)? {
+    let existing = Lockfile::load(&workspace.lock_path)?;
+    if flags.locked
+        && let Some(existing) = &existing
+    {
+        let member_roots: std::collections::BTreeMap<PathBuf, String> = workspace
+            .members
+            .iter()
+            .map(|member| (member.root.clone(), member.manifest.package.name.clone()))
+            .collect();
+        for member in &workspace.members {
+            let name = &member.manifest.package.name;
+            let version = &member.manifest.package.version;
+            if !existing.packages.iter().any(|package| {
+                package.is_root() && package.name == *name && package.version == *version
+            }) {
+                bail!(
+                    "the lock file `{}` needs to be updated but --locked was passed to prevent this",
+                    workspace.lock_path.display()
+                );
+            }
+            let requirements =
+                collect_member_requirements(&member.manifest, &member.root, &member_roots)?;
+            for requirement in &requirements.external {
                 if crate::version::is_dynamic_requirement(&requirement.requirement) {
                     continue;
                 }
@@ -226,15 +198,22 @@ pub(crate) fn resolve_project(
                     Some(package) if package.version == requirement.version => {}
                     _ => bail!(
                         "the lock file `{}` needs to be updated but --locked was passed to prevent this",
-                        project.lock_path.display()
+                        workspace.lock_path.display()
                     ),
+                }
+            }
+            for requirement in &requirements.internal {
+                if workspace.member_by_name(&requirement.member).is_none() {
+                    bail!(
+                        "path dependency `{}` of `{name}` is not a workspace member",
+                        requirement.member
+                    );
                 }
             }
         }
     }
-    let resolution = resolve(
-        &project.manifest,
-        &project.root,
+    let resolution = resolve_workspace(
+        workspace,
         existing.as_ref(),
         ResolveOptions {
             offline: flags.offline,
@@ -246,7 +225,7 @@ pub(crate) fn resolve_project(
         if flags.locked {
             bail!(
                 "the lock file `{}` needs to be updated but --locked was passed to prevent this",
-                project.lock_path.display()
+                workspace.lock_path.display()
             );
         }
         if write_lock {
@@ -265,7 +244,7 @@ pub(crate) fn resolve_project(
                     ),
                 );
             }
-            resolution.lockfile.write(&project.lock_path)?;
+            resolution.lockfile.write(&workspace.lock_path)?;
         }
     }
     Ok(resolution)
@@ -285,36 +264,39 @@ pub(crate) struct BuildResult {
     pub(crate) profile_dir: PathBuf,
     pub(crate) classes_dir: PathBuf,
     pub(crate) jar_path: PathBuf,
-    pub(crate) resolution: Resolution,
     pub(crate) classpaths: Classpaths,
     pub(crate) fresh: bool,
 }
 
-#[allow(clippy::too_many_lines)]
-pub(crate) fn build_package(project: &Project, flags: BuildFlags, ui: Ui) -> Result<BuildResult> {
-    let resolution = resolve_project(
-        project,
-        ResolveFlags {
-            offline: flags.offline,
-            locked: flags.locked,
-            update: false,
-        },
-        ui,
-        true,
-    )?;
-    let classpaths = compute_classpaths(&project.manifest, &resolution)?;
-    let repositories = project.manifest.repository_urls()?;
-    let client = RepositoryClient::new(repositories, flags.offline, ui);
+#[derive(Debug, Clone)]
+pub(crate) struct WorkspaceBuild {
+    pub(crate) resolution: Resolution,
+    pub(crate) results: BTreeMap<String, BuildResult>,
+    pub(crate) artifacts: BTreeMap<String, PathBuf>,
+}
 
-    let profile_dir = project.profile_dir(flags.release);
+#[allow(clippy::too_many_lines)]
+fn build_package_resolved(
+    project: &Project,
+    workspace: &Workspace,
+    resolution: &Resolution,
+    workspace_artifacts: &BTreeMap<String, PathBuf>,
+    flags: BuildFlags,
+    ui: Ui,
+) -> Result<BuildResult> {
+    let classpaths = compute_classpaths(project, workspace, resolution)?;
+    let client = RepositoryClient::new(workspace.repositories.clone(), flags.offline, ui);
+
+    let global_profile_dir = project.global_profile_dir(flags.release);
+    let work_dir = project.work_dir(flags.release);
     let output_dir = if flags.check_only {
-        profile_dir.join("check")
+        work_dir.join("check")
     } else {
-        profile_dir.join("classes")
+        work_dir.join("classes")
     };
-    let jar_path = profile_dir.join(format!("{}.jar", project.manifest.lib_name()));
-    let generated_dir = profile_dir.join("generated-sources");
-    let fingerprint_dir = profile_dir.join(".sprocket");
+    let jar_path = global_profile_dir.join(format!("{}.jar", project.manifest.lib_name()));
+    let generated_dir = work_dir.join("generated-sources");
+    let fingerprint_dir = work_dir.join(".sprocket");
 
     let source_files = project.main_source_files()?;
     if source_files.is_empty() {
@@ -328,15 +310,19 @@ pub(crate) fn build_package(project: &Project, flags: BuildFlags, ui: Ui) -> Res
         bail!("no Java source files found (looked in {roots})");
     }
     let resource_files = project.main_resource_files()?;
-    let compile_jars =
-        materialize_classpath(project, &resolution, &classpaths.compile, &client, ui, true)?;
+    let compile_jars = materialize_classpath(
+        resolution,
+        &classpaths.compile,
+        &client,
+        true,
+        workspace_artifacts,
+    )?;
     let processor_jars = materialize_classpath(
-        project,
-        &resolution,
+        resolution,
         &classpaths.processor,
         &client,
-        ui,
         true,
+        workspace_artifacts,
     )?;
 
     let release = project
@@ -353,13 +339,14 @@ pub(crate) fn build_package(project: &Project, flags: BuildFlags, ui: Ui) -> Res
         project,
         flags.release,
         flags.check_only,
-        &resolution,
+        resolution,
         &classpaths.compile,
         &classpaths.processor,
         &source_files,
         &resource_files,
         release.as_deref(),
         &encoding,
+        workspace_artifacts,
     )?;
 
     let fingerprint_file = fingerprint_dir.join(if flags.check_only {
@@ -484,12 +471,125 @@ pub(crate) fn build_package(project: &Project, flags: BuildFlags, ui: Ui) -> Res
     }
 
     Ok(BuildResult {
-        profile_dir,
+        profile_dir: work_dir,
         classes_dir: output_dir,
         jar_path,
-        resolution,
         classpaths,
         fresh,
+    })
+}
+
+fn build_order(
+    workspace: &Workspace,
+    resolution: &Resolution,
+    selected: &[usize],
+    include_dev_dependencies: bool,
+) -> Result<Vec<usize>> {
+    let selected_set: BTreeSet<usize> = selected.iter().copied().collect();
+    let mut state = vec![0_u8; workspace.members.len()];
+    let mut order = Vec::new();
+    for &index in selected {
+        visit_build_member(
+            workspace,
+            resolution,
+            index,
+            include_dev_dependencies,
+            &selected_set,
+            &mut state,
+            &mut order,
+        )?;
+    }
+    Ok(order)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn visit_build_member(
+    workspace: &Workspace,
+    resolution: &Resolution,
+    index: usize,
+    include_dev_dependencies: bool,
+    selected: &BTreeSet<usize>,
+    state: &mut [u8],
+    order: &mut Vec<usize>,
+) -> Result<()> {
+    match state[index] {
+        2 => return Ok(()),
+        1 => {
+            let name = &workspace.members[index].manifest.package.name;
+            bail!("cyclic workspace dependency involving `{name}`");
+        }
+        _ => {}
+    }
+    state[index] = 1;
+    let member = &workspace.members[index];
+    let name = &member.manifest.package.name;
+    let requirements = resolution.members.get(name).ok_or_else(|| {
+        anyhow!("workspace member `{name}` is missing from dependency resolution")
+    })?;
+    let include_all_sections = include_dev_dependencies && selected.contains(&index);
+    for requirement in &requirements.internal {
+        if !include_all_sections && requirement.section != DependencySection::Normal {
+            continue;
+        }
+        let target = workspace
+            .member_index_by_name(&requirement.member)
+            .ok_or_else(|| {
+                anyhow!(
+                    "path dependency `{}` of `{name}` is not a workspace member",
+                    requirement.member
+                )
+            })?;
+        visit_build_member(
+            workspace,
+            resolution,
+            target,
+            include_dev_dependencies,
+            selected,
+            state,
+            order,
+        )?;
+    }
+    state[index] = 2;
+    order.push(index);
+    Ok(())
+}
+
+pub(crate) fn build_workspace_members(
+    workspace: &Workspace,
+    selected: &[usize],
+    flags: BuildFlags,
+    include_dev_dependencies: bool,
+    ui: Ui,
+) -> Result<WorkspaceBuild> {
+    let resolution = resolve_workspace_project(
+        workspace,
+        ResolveFlags {
+            offline: flags.offline,
+            locked: flags.locked,
+            update: false,
+        },
+        ui,
+        true,
+    )?;
+    let order = build_order(workspace, &resolution, selected, include_dev_dependencies)?;
+    let mut artifacts = BTreeMap::new();
+    let mut results = BTreeMap::new();
+    for index in order {
+        let project = &workspace.members[index];
+        let result =
+            build_package_resolved(project, workspace, &resolution, &artifacts, flags, ui)?;
+        let artifact_path = if flags.check_only {
+            result.classes_dir.clone()
+        } else {
+            result.jar_path.clone()
+        };
+        artifacts.insert(project.manifest.package.name.clone(), artifact_path);
+        results.insert(project.manifest.package.name.clone(), result);
+    }
+    Ok(WorkspaceBuild {
+        resolution,
+        results,
+        artifacts,
     })
 }
 
@@ -513,6 +613,7 @@ fn compute_fingerprint(
     resource_files: &[(PathBuf, PathBuf)],
     release: Option<&str>,
     encoding: &str,
+    workspace_artifacts: &BTreeMap<String, PathBuf>,
 ) -> Result<String> {
     let mut hasher = Sha256::new();
     hash_part(&mut hasher, "sprocket-build-fingerprint-v1");
@@ -540,11 +641,11 @@ fn compute_fingerprint(
     }
     for entry in compile_entries {
         hash_part(&mut hasher, "compile");
-        hash_entry(&mut hasher, entry, resolution);
+        hash_entry(&mut hasher, entry, resolution, workspace_artifacts)?;
     }
     for entry in processor_entries {
         hash_part(&mut hasher, "processor");
-        hash_entry(&mut hasher, entry, resolution);
+        hash_entry(&mut hasher, entry, resolution, workspace_artifacts)?;
     }
     for (path, relative) in resource_files {
         hash_part(&mut hasher, "resource");
@@ -570,36 +671,84 @@ fn compute_fingerprint(
     Ok(hex::encode(hasher.finalize()))
 }
 
+pub(crate) fn hash_path_content(hasher: &mut Sha256, path: &Path) -> Result<()> {
+    if path.is_file() {
+        let bytes =
+            std::fs::read(path).with_context(|| format!("failed to read `{}`", path.display()))?;
+        hasher.update((bytes.len() as u64).to_le_bytes());
+        hasher.update(&bytes);
+    } else if path.is_dir() {
+        for entry in WalkDir::new(path).follow_links(false).sort_by_file_name() {
+            let entry = entry.with_context(|| format!("failed to walk `{}`", path.display()))?;
+            if entry.file_type().is_file() {
+                let relative = entry
+                    .path()
+                    .strip_prefix(path)
+                    .unwrap_or_else(|_| entry.path())
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                hash_part(hasher, &relative);
+                let bytes = std::fs::read(entry.path())
+                    .with_context(|| format!("failed to read `{}`", entry.path().display()))?;
+                hasher.update((bytes.len() as u64).to_le_bytes());
+                hasher.update(&bytes);
+            }
+        }
+    }
+    Ok(())
+}
+
 fn hash_part(hasher: &mut Sha256, value: &str) {
     hasher.update((value.len() as u64).to_le_bytes());
     hasher.update(value.as_bytes());
 }
 
-fn hash_entry(hasher: &mut Sha256, entry: &ClasspathEntry, resolution: &Resolution) {
+fn hash_entry(
+    hasher: &mut Sha256,
+    entry: &ClasspathEntry,
+    resolution: &Resolution,
+    workspace_artifacts: &BTreeMap<String, PathBuf>,
+) -> Result<()> {
     hash_part(hasher, &entry.group);
     hash_part(hasher, &entry.artifact);
     hash_part(hasher, &entry.version);
     hash_part(hasher, &entry.kind);
     hash_part(hasher, entry.classifier.as_deref().unwrap_or(""));
-    if let Some(package) = resolution
+    if let Some(member) = &entry.workspace_member {
+        hash_part(hasher, "workspace");
+        hash_part(hasher, member);
+        if let Some(path) = workspace_artifacts.get(member) {
+            hash_part(hasher, &path.to_string_lossy());
+            hash_path_content(hasher, path)?;
+        }
+    } else if let Some(package) = resolution
         .lockfile
         .find(&format!("{}:{}", entry.group, entry.artifact))
     {
         hash_part(hasher, package.checksum.as_deref().unwrap_or(""));
     }
+    Ok(())
 }
 
 pub(crate) fn materialize_classpath(
-    project: &Project,
     resolution: &Resolution,
     entries: &[ClasspathEntry],
     client: &RepositoryClient,
-    ui: Ui,
     show_progress: bool,
+    workspace_artifacts: &BTreeMap<String, PathBuf>,
 ) -> Result<Vec<PathBuf>> {
     let mut paths = Vec::new();
     let mut seen = BTreeSet::new();
     for entry in entries {
+        if let Some(member) = &entry.workspace_member {
+            let path = workspace_artifacts
+                .get(member)
+                .ok_or_else(|| anyhow!("workspace dependency `{member}` has not been built"))?;
+            if seen.insert(path.clone()) {
+                paths.push(path.clone());
+            }
+            continue;
+        }
         let ga = entry.ga();
         let locked = resolution
             .lockfile
@@ -642,7 +791,6 @@ pub(crate) fn materialize_classpath(
             paths.push(file.path);
         }
     }
-    let _ = (&project, ui);
     Ok(paths)
 }
 
@@ -831,7 +979,7 @@ fn copy_resources(resources: &[(PathBuf, PathBuf)], output_dir: &Path) -> Result
     Ok(())
 }
 
-pub(crate) fn configured_main_class(manifest: &Manifest) -> Option<String> {
+fn configured_main_class(manifest: &Manifest) -> Option<String> {
     manifest
         .build
         .main_class
@@ -873,11 +1021,7 @@ fn resolve_jar_main_class(project: &Project) -> Option<String> {
     if mains.len() == 1 { mains.pop() } else { None }
 }
 
-pub(crate) fn create_jar(
-    classes_dir: &Path,
-    jar_path: &Path,
-    main_class: Option<&str>,
-) -> Result<()> {
+fn create_jar(classes_dir: &Path, jar_path: &Path, main_class: Option<&str>) -> Result<()> {
     if let Some(parent) = jar_path.parent() {
         std::fs::create_dir_all(parent)
             .with_context(|| format!("failed to create output directory `{}`", parent.display()))?;
@@ -986,29 +1130,32 @@ pub(crate) fn jdk_tool(name: &str, override_env: &str) -> PathBuf {
 }
 
 pub(crate) fn run_main(
-    project: &Project,
+    workspace: &Workspace,
+    member_index: usize,
     flags: BuildFlags,
     ui: Ui,
     bin: Option<&str>,
     run_args: &[String],
 ) -> Result<i32> {
     let started = Instant::now();
-    let build = build_package(project, flags, ui)?;
+    let build = build_workspace_members(workspace, &[member_index], flags, false, ui)?;
     ui.finish(if flags.release { "release" } else { "dev" }, started);
+    let project = &workspace.members[member_index];
+    let member_name = &project.manifest.package.name;
+    let result = build
+        .results
+        .get(member_name)
+        .ok_or_else(|| anyhow!("workspace member `{member_name}` was not built"))?;
     let main_class = resolve_main_class(project, bin)?;
-    let runtime_files = {
-        let repositories = project.manifest.repository_urls()?;
-        let client = RepositoryClient::new(repositories, flags.offline, ui);
-        materialize_classpath(
-            project,
-            &build.resolution,
-            &build.classpaths.runtime,
-            &client,
-            ui,
-            true,
-        )?
-    };
-    let mut classpath_entries = vec![build.classes_dir];
+    let client = RepositoryClient::new(workspace.repositories.clone(), flags.offline, ui);
+    let runtime_files = materialize_classpath(
+        &build.resolution,
+        &result.classpaths.runtime,
+        &client,
+        true,
+        &build.artifacts,
+    )?;
+    let mut classpath_entries = vec![result.classes_dir.clone()];
     classpath_entries.extend(runtime_files);
     let classpath = join_paths(&classpath_entries)?;
     let java = jdk_tool("java", "SPROCKET_JAVA");
@@ -1058,7 +1205,7 @@ pub(crate) fn run_main(
     Ok(exit_code(status))
 }
 
-pub(crate) fn exit_code(status: std::process::ExitStatus) -> i32 {
+fn exit_code(status: std::process::ExitStatus) -> i32 {
     if let Some(code) = status.code() {
         return code;
     }
@@ -1072,7 +1219,7 @@ pub(crate) fn exit_code(status: std::process::ExitStatus) -> i32 {
     1
 }
 
-pub(crate) fn resolve_main_class(project: &Project, bin: Option<&str>) -> Result<String> {
+fn resolve_main_class(project: &Project, bin: Option<&str>) -> Result<String> {
     if let Some(bin_name) = bin {
         let bin_config = project
             .manifest

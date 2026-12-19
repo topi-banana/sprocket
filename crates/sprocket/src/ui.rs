@@ -7,7 +7,7 @@ use indicatif::{MultiProgress, ProgressBar, ProgressDrawTarget, ProgressStyle};
 /// Global verbosity/color settings for terminal output.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Ui {
-    pub(crate) quiet: bool,
+    quiet: bool,
     pub(crate) verbose: u8,
     color: bool,
 }
@@ -123,7 +123,7 @@ pub(crate) enum ColorChoice {
     Never,
 }
 
-pub(crate) fn format_duration(duration: std::time::Duration) -> String {
+fn format_duration(duration: std::time::Duration) -> String {
     let secs = duration.as_secs();
     if secs < 60 {
         format!("{:.2}s", duration.as_secs_f64())

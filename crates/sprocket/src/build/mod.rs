@@ -1,0 +1,27 @@
+mod classpath;
+mod compile;
+mod files;
+mod fingerprint;
+mod flags;
+mod jar;
+mod java_source;
+mod javac;
+mod javac_args;
+mod jdk;
+mod main_class;
+mod order;
+mod package;
+mod project;
+mod resolve;
+mod run;
+mod workspace;
+
+pub(crate) use classpath::materialize_classpath;
+pub(crate) use fingerprint::hash_path_content;
+pub(crate) use flags::{BuildFlags, BuildResult};
+pub(crate) use javac::{JavacInvocation, run_javac};
+pub(crate) use jdk::jdk_tool;
+pub(crate) use project::Project;
+pub(crate) use resolve::{ResolveFlags, resolve_workspace_project};
+pub(crate) use run::run_main;
+pub(crate) use workspace::build_workspace_members;

@@ -1,0 +1,135 @@
+use std::path::PathBuf;
+
+use clap::Args;
+
+#[derive(Debug, Args)]
+pub(super) struct NewArgs {
+    /// Directory to create
+    pub(super) path: PathBuf,
+    /// Create a library package
+    #[arg(long, conflicts_with = "bin")]
+    pub(super) lib: bool,
+    /// Create a binary package
+    #[arg(long, conflicts_with = "lib")]
+    bin: bool,
+    /// Set the package name
+    #[arg(long)]
+    pub(super) name: Option<String>,
+    /// Version control system to use
+    #[arg(long, value_name = "VCS")]
+    pub(super) vcs: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub(super) struct InitArgs {
+    /// Directory to initialize
+    pub(super) path: Option<PathBuf>,
+    /// Create a library package
+    #[arg(long, conflicts_with = "bin")]
+    pub(super) lib: bool,
+    /// Create a binary package
+    #[arg(long, conflicts_with = "lib")]
+    bin: bool,
+    /// Set the package name
+    #[arg(long)]
+    pub(super) name: Option<String>,
+    /// Version control system to use
+    #[arg(long, value_name = "VCS")]
+    pub(super) vcs: Option<String>,
+}
+
+pub(super) struct Addition {
+    pub(super) group: String,
+    pub(super) artifact: String,
+    pub(super) requirement: String,
+}
+
+#[derive(Debug, Args)]
+pub(super) struct AddArgs {
+    /// Dependencies to add, as `group:artifact[@version]`
+    #[arg(required = true)]
+    pub(super) dependencies: Vec<String>,
+    /// Add to [dev-dependencies]
+    #[arg(long, conflicts_with = "build")]
+    pub(super) dev: bool,
+    /// Add to [build-dependencies] (annotation processors)
+    #[arg(long)]
+    pub(super) build: bool,
+    /// Package to modify when run from a workspace root
+    #[arg(short = 'p', long = "package", value_name = "SPEC")]
+    pub(super) package: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Args)]
+pub(super) struct PackageSelection {
+    /// Build only the specified package(s)
+    #[arg(short = 'p', long = "package", value_name = "SPEC")]
+    pub(super) package: Vec<String>,
+    /// Build all workspace members
+    #[arg(long, alias = "all")]
+    pub(super) workspace: bool,
+}
+
+#[derive(Debug, Args)]
+pub(super) struct BuildArgs {
+    /// Build artifacts in release mode
+    #[arg(long)]
+    pub(super) release: bool,
+    #[command(flatten)]
+    pub(super) selection: PackageSelection,
+}
+
+#[derive(Debug, Args)]
+pub(super) struct CheckArgs {
+    /// Check artifacts in release mode
+    #[arg(long)]
+    pub(super) release: bool,
+    #[command(flatten)]
+    pub(super) selection: PackageSelection,
+}
+
+#[derive(Debug, Args)]
+pub(super) struct TestArgs {
+    /// Build tests in release mode
+    #[arg(long)]
+    pub(super) release: bool,
+    /// Compile tests but do not run them
+    #[arg(long)]
+    pub(super) no_run: bool,
+    #[command(flatten)]
+    pub(super) selection: PackageSelection,
+    /// Only run tests whose class name contains this string
+    pub(super) filter: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub(super) struct RunArgs {
+    /// Build in release mode
+    #[arg(long)]
+    pub(super) release: bool,
+    /// Run the binary target with this name
+    #[arg(long)]
+    pub(super) bin: Option<String>,
+    #[command(flatten)]
+    pub(super) selection: PackageSelection,
+    /// Arguments passed to the program
+    #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+    pub(super) args: Vec<String>,
+}
+
+#[derive(Debug, Args)]
+pub(super) struct UpdateArgs {
+    /// Update only the named package (or group:artifact)
+    #[arg(short, long)]
+    pub(super) package: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub(super) struct MetadataArgs {
+    /// Format version (only 1 is supported)
+    #[arg(long, default_value_t = 1)]
+    pub(super) format_version: u32,
+    /// Do not include dependencies
+    #[arg(long)]
+    pub(super) no_deps: bool,
+}

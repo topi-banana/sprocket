@@ -1,0 +1,4 @@
+[[production]]
+package = "sprocket"
+lib = "sprocket"
+reason = "initial library crate"

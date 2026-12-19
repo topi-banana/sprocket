@@ -1,0 +1,196 @@
+# Sprocket
+
+Sprocket is a Cargo-style package manager and build tool for Java. Projects are
+described by a `Sprocket.toml` manifest and locked with a `Sprocket.lock` file,
+just like Cargo. Dependencies are resolved from Maven repositories (Maven
+Central by default), and compilation shells out to the native `javac` tool
+from the JDK.
+
+```console
+$ sprocket new hello
+$ cd hello
+$ sprocket run
+   Compiling hello v0.1.0 (/path/to/hello)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.42s
+     Running `java -cp target/debug/classes hello.Main`
+Hello, world!
+```
+
+## Commands
+
+| Command | Description |
+| --- | --- |
+| `sprocket new <path>` | Create a new application (or `--lib`) package |
+| `sprocket init [path]` | Create a package in an existing directory |
+| `sprocket add <group:artifact[@version]>` | Add Maven dependencies to `Sprocket.toml` |
+| `sprocket build [--release]` | Resolve dependencies and compile with `javac`, then package a jar |
+| `sprocket check [--release]` | Compile without packaging the jar |
+| `sprocket run [--release] [--bin <name>] [-- <args>]` | Build and run the main class with `java` |
+| `sprocket test [--release] [--no-run] [FILTER]` | Compile and run JUnit 4 / JUnit 5 tests |
+| `sprocket clean` | Remove `target/` |
+| `sprocket update` | Re-resolve dynamic version requirements and update the lock file |
+| `sprocket metadata` | Print the resolved dependency graph as Cargo-like JSON |
+
+Global flags mirror Cargo: `-q/--quiet`, `-v/--verbose`, `--color`,
+`--manifest-path`, `--target-dir`, `--offline`, `--locked`, and `--frozen`.
+Downloads and dependency resolution display `indicatif` progress bars on a
+terminal. Status lines use Cargo's right-aligned layout and colors.
+
+## `Sprocket.toml`
+
+```toml
+[package]
+name = "hello"
+version = "0.1.0"
+edition = "21"                 # Java release (8/11/17/21/...); 2015/2018/2021/2024 also map to 8/11/17/21
+# java-version = "21"          # alias for edition
+main-class = "hello.Main"      # used by `run` and the jar manifest
+authors = ["Ada Lovelace"]
+description = "An example package"
+license = "Apache-2.0"
+
+[dependencies]
+# Canonical Maven coordinate form:
+"com.google.guava:guava" = "33.4.0-jre"
+# Inline table with options:
+"org.apache.commons:commons-lang3" = { version = "3.17.0", scope = "compile" }
+# Common short aliases also work (`guava`, `gson`, `commons-lang3`, `junit`, ...):
+gson = "2.11.0"
+# Or spell out the group/artifact explicitly:
+my-lib = { group = "com.example", artifact = "my-lib", version = "1.2.3" }
+
+[dev-dependencies]
+junit = "4.13.2"
+"org.junit.jupiter:junit-jupiter" = "5.11.4"
+
+# Annotation processors / build-time dependencies go on javac's processor path.
+[build-dependencies]
+lombok = "1.18.48"
+
+[repositories]
+# Maven Central is enabled by default. Add extra repositories or disable it:
+central = false
+internal = "https://repo.example.com/maven/"
+local = "file:///home/me/.m2/repository"
+```
+
+### Dependency options
+
+String values are exact Maven versions, dynamic Gradle-style versions (`1.+`,
+`latest.release`), or Maven ranges (`[1.0,2.0)`). Inline tables accept:
+
+```toml
+[dependencies]
+"com.google.guava:guava" = { version = "33.4.0-jre", exclude = ["com.google.guava:failureaccess"] }
+"com.example:optional-dep" = { version = "1.0.0", transitive = false }
+"com.example:tools" = { version = "1.0.0", scope = "runtime" }
+"com.example:native" = { version = "1.0.0", classifier = "linux-x86_64" }
+"com.example:model" = { version = "1.0.0", type = "test-jar", scope = "test" }
+```
+
+- `scope`: `compile` (default), `runtime`, `test`, `provided`/`compileOnly`, or
+  `annotationProcessor`.
+- Exclusions accept `"group:artifact"`, `"group:*"`, `"*:artifact"`, or tables
+  `{ group = "...", artifact = "..." }`.
+- `transitive = false` resolves only the direct artifact.
+- `force = true` pins a direct dependency version during conflict resolution.
+- Conflicts are resolved Gradle-style: the highest requested Maven version
+  wins unless a dependency is forced.
+- Maven parent POMs, properties, dependency management, imported BOMs,
+  exclusions, optional dependencies, scopes, classifiers, packaging types, and
+  relocations are understood while resolving transitive dependencies.
+
+### Source sets, targets, and compiler options
+
+The standard Maven/Gradle layout is used by default:
+
+- main sources: `src/main/java`
+- main resources: `src/main/resources`
+- test sources: `src/test/java`
+- test resources: `src/test/resources`
+
+Custom layouts can be configured:
+
+```toml
+[lib]
+name = "hello"                              # jar name (defaults to package name)
+path = "src/main/java"                      # main source root
+paths = ["build/generated/sources/main"]    # additional main source roots
+resources = ["src/main/resources"]          # string or array
+
+[test]
+path = "src/test/java"
+resources = "src/test/resources"
+
+[[bin]]
+name = "app"
+main-class = "com.example.App"
+
+[build]
+release = "21"                              # overrides package edition for javac --release
+encoding = "UTF-8"
+parameters = true                           # pass -parameters to javac (default: true)
+javac-args = ["-Xlint:deprecation"]         # extra arguments passed to javac
+```
+
+If no `main-class` / `[[bin]]` is configured, `sprocket run` and the jar
+manifest auto-detect a single `public static void main` method in the main
+sources. Modular projects containing `module-info.java` are compiled with the
+dependency jars on `--module-path`.
+
+Build artifacts live under `target/<profile>/`: compiled classes in
+`classes/` (or `test-classes/`), the packaged jar in `<lib-name>.jar`, and
+incremental fingerprints in `.sprocket/`. `--release` selects the `release`
+profile (`target/release/`), while the default profile is `target/debug/`.
+The entire build is skipped when sources, resources, compiler options, and the
+dependency classpath are unchanged.
+
+## `Sprocket.lock`
+
+`Sprocket.lock` is generated automatically and is committed alongside the
+manifest. It pins exact versions, the Maven repository source, and SHA-256 jar
+checksums:
+
+```toml
+# This file is automatically @generated by Sprocket.
+# It is not intended for manual editing.
+
+version = 4
+
+[[package]]
+name = "hello"
+version = "0.1.0"
+dependencies = ["com.google.guava:guava"]
+
+[[package]]
+name = "com.google.guava:guava"
+version = "33.4.0-jre"
+source = "registry+https://repo1.maven.org/maven2"
+checksum = "b918c98a7e44dbe94ebd9fe3e40cddaadb5a93e6a78eb6008b42df237241e538"
+dependencies = ["com.google.guava:failureaccess"]
+```
+
+`--locked` fails if the manifest requires changing the lock file. `--offline`
+never makes HTTP requests and uses the local cache (`~/.sprocket/registry`,
+overridable with `SPROCKET_HOME`). `--frozen` combines both.
+
+## JDK and tooling
+
+Sprocket invokes the native `javac` and `java` commands from the JDK. Tool
+lookup order is:
+
+1. `SPROCKET_JAVAC` / `SPROCKET_JAVA` environment variables
+2. `javac` / `java` on `PATH`
+3. `$JAVA_HOME/bin/javac` / `$JAVA_HOME/bin/java`
+
+`javac` is invoked with an argument file to support large source trees without
+hitting command-line length limits. `sprocket build -v` prints the full
+`javac` command line before executing it.
+
+## Migrating from Gradle
+
+See [docs/gradle-migration.md](docs/gradle-migration.md) for a mapping from
+`build.gradle` / `build.gradle.kts` concepts to `Sprocket.toml`. In most single
+module Java projects, migrating is just a matter of moving dependencies,
+repositories, source-set paths, the Java release, and `mainClass` into
+`Sprocket.toml`.

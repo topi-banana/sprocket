@@ -4,7 +4,7 @@ use anyhow::{Context, Result, anyhow};
 
 use crate::lockfile::{LOCKFILE_VERSION, LockedPackage, Lockfile};
 use crate::pom::{EffectivePom, MavenScope};
-use crate::repository::{packaging_artifact, sha256_file};
+use crate::repository::{is_pom_packaging, packaging_artifact, sha256_file};
 
 use super::Resolver;
 use super::requirement::{DirectRequirement, MemberRequirements};
@@ -52,20 +52,31 @@ impl Resolver {
                 .ok_or_else(|| anyhow!("missing effective POM for `{ga}`"))?;
             let source;
             let mut checksum = None;
-            if let Some((extension, classifier)) = packaging_artifact(&effective.packaging) {
-                let file = self
-                    .client
-                    .ensure_artifact(
-                        group,
-                        artifact,
-                        version,
-                        classifier.as_deref(),
-                        &extension,
-                        true,
+            let artifact_file =
+                if let Some((extension, classifier)) = packaging_artifact(&effective.packaging) {
+                    Some(
+                        self.client
+                            .ensure_artifact(
+                                group,
+                                artifact,
+                                version,
+                                classifier.as_deref(),
+                                &extension,
+                                true,
+                            )
+                            .with_context(|| {
+                                format!("failed to download artifact {group}:{artifact}:{version}")
+                            })?,
                     )
-                    .with_context(|| {
-                        format!("failed to download artifact {group}:{artifact}:{version}")
-                    })?;
+                } else if is_pom_packaging(&effective.packaging) {
+                    // Some repositories publish a jar alongside a pom-packaged POM
+                    // (for example Fabric's fabric-loader). Use it when present.
+                    self.client
+                        .find_artifact(group, artifact, version, None, "jar", true)?
+                } else {
+                    None
+                };
+            if let Some(file) = artifact_file {
                 checksum =
                     Some(sha256_file(&file.path).with_context(|| {
                         format!("failed to checksum `{}`", file.path.display())

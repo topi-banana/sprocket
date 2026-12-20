@@ -12,7 +12,7 @@ use crate::manifest::normalize_url;
 use crate::paths::sprocket_home;
 use crate::ui::Ui;
 
-pub(crate) use artifact::{artifact_details, packaging_artifact};
+pub(crate) use artifact::{artifact_details, is_pom_packaging, packaging_artifact};
 pub(crate) use hash::sha256_file;
 
 #[derive(Debug, Clone)]

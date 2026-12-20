@@ -1,6 +1,7 @@
 use anyhow::{Context, Result, anyhow};
 
 use crate::pom::{Dependency, MavenScope};
+use crate::repository::is_pom_packaging;
 use crate::resolver::{Scope, propagate_scope};
 
 use super::builder::ClasspathBuilder;
@@ -23,11 +24,12 @@ impl ClasspathBuilder<'_> {
             format!("missing POM metadata for `{ga}` while computing classpath")
         })?;
         let artifact_kind_is_pom = state.artifact_kind.eq_ignore_ascii_case("pom");
-        let packaging_is_pom = effective.packaging.trim().eq_ignore_ascii_case("pom");
+        let packaging_is_pom = is_pom_packaging(&effective.packaging);
         let skip_artifact = artifact_kind_is_pom
             || (packaging_is_pom
                 && state.artifact_kind.eq_ignore_ascii_case("jar")
-                && state.classifier.is_none());
+                && state.classifier.is_none()
+                && locked.checksum.is_none());
         if !skip_artifact {
             let entry = ClasspathEntry {
                 group: group.clone(),

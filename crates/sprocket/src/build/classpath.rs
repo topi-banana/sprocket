@@ -4,7 +4,9 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, anyhow, bail};
 
 use crate::classpath::ClasspathEntry;
-use crate::repository::{RepositoryClient, artifact_details, packaging_artifact, sha256_file};
+use crate::repository::{
+    RepositoryClient, artifact_details, is_pom_packaging, packaging_artifact, sha256_file,
+};
 use crate::resolver::Resolution;
 
 pub(crate) fn materialize_classpath(
@@ -47,9 +49,13 @@ pub(crate) fn materialize_classpath(
             )
             .with_context(|| format!("failed to download artifact `{ga}:{}`", locked.version))?;
         let is_main_artifact = resolution.poms.get(&ga).is_some_and(|pom| {
-            packaging_artifact(&pom.packaging).is_some_and(|(main_ext, main_classifier)| {
-                main_ext == extension && main_classifier == classifier
-            })
+            if is_pom_packaging(&pom.packaging) {
+                locked.checksum.is_some() && extension == "jar" && classifier.is_none()
+            } else {
+                packaging_artifact(&pom.packaging).is_some_and(|(main_ext, main_classifier)| {
+                    main_ext == extension && main_classifier == classifier
+                })
+            }
         });
         if is_main_artifact {
             if let Some(expected) = &locked.checksum {

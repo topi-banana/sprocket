@@ -33,3 +33,7 @@ pub(crate) fn artifact_details(
 pub(crate) fn packaging_artifact(packaging: &str) -> Option<(String, Option<String>)> {
     artifact_details(packaging, None)
 }
+
+pub(crate) fn is_pom_packaging(packaging: &str) -> bool {
+    packaging.trim().eq_ignore_ascii_case("pom")
+}

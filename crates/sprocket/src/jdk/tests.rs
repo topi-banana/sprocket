@@ -52,7 +52,11 @@ fn extracts_tar_gz_and_locates_jdk_root() {
         root.file_name().and_then(|name| name.to_str()),
         Some("jdk-21")
     );
-    assert!(root.join("bin").join("javac").is_file());
+    assert!(
+        root.join("bin")
+            .join(format!("javac{}", std::env::consts::EXE_SUFFIX))
+            .is_file()
+    );
 }
 
 #[test]

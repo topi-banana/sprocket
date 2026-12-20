@@ -18,7 +18,7 @@ pub(super) struct Release {
     pub(super) link: String,
     pub(super) archive_name: String,
     pub(super) checksum: String,
-    pub(super) size: Option<u64>,
+    size: Option<u64>,
 }
 
 #[derive(Debug, Deserialize)]

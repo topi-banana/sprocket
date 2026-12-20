@@ -69,7 +69,7 @@ pub(crate) fn stored_default_version() -> Option<String> {
     normalized_version(trimmed).ok()
 }
 
-pub(crate) fn active_version() -> Option<String> {
+fn active_version() -> Option<String> {
     if let Some(value) = std::env::var_os("SPROCKET_JDK") {
         let text = value.to_string_lossy();
         let trimmed = text.trim();
@@ -116,7 +116,7 @@ pub(crate) fn uninstall(spec: &str) -> Result<bool> {
     Ok(was_default)
 }
 
-pub(crate) fn metadata_for(version: &str) -> Option<JdkMetadata> {
+fn metadata_for(version: &str) -> Option<JdkMetadata> {
     read_metadata(&jdk_home(version))
 }
 

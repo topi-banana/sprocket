@@ -18,11 +18,11 @@ pub(crate) use store::{
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct JdkMetadata {
-    pub(crate) version: String,
+    version: String,
     pub(crate) release: String,
     pub(crate) openjdk_version: String,
-    pub(crate) vendor: String,
-    pub(crate) source: String,
+    vendor: String,
+    source: String,
 }
 
 pub(crate) enum InstallOutcome {

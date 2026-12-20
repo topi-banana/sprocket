@@ -30,6 +30,11 @@ Hello, world!
 | `sprocket clean` | Remove `target/` |
 | `sprocket update` | Re-resolve dynamic version requirements and update the lock file |
 | `sprocket metadata` | Print the resolved dependency graph as Cargo-like JSON |
+| `sprocket jdk install <version>` | Download a Temurin JDK into `~/.sprocket/jdk/<version>` |
+| `sprocket jdk list` | List installed JDKs |
+| `sprocket jdk default <version>` | Set the JDK used by Sprocket |
+| `sprocket jdk current` | Show the active JDK |
+| `sprocket jdk uninstall <version>` | Remove an installed JDK |
 
 Workspace-aware commands accept Cargo's selection flags: `-p/--package <SPEC>`
 and `--workspace` (alias `--all`). Global flags mirror Cargo: `-q/--quiet`,
@@ -255,12 +260,39 @@ overridable with `SPROCKET_HOME`). `--frozen` combines both.
 
 ## JDK and tooling
 
+Sprocket can download and manage Eclipse Temurin JDKs itself, similar to how
+rustup manages Rust toolchains. Installed JDKs live under `~/.sprocket/jdk/`
+(overridable with `SPROCKET_HOME`):
+
+```console
+$ sprocket jdk install 21
+ Downloading Temurin 21.0.13.1+2-LTS (JDK 21)
+  Extracting OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz
+   Installed 21 (Temurin jdk-21.0.13.1+2, OpenJDK 21.0.13.1+2-LTS)
+     Default JDK 21
+$ sprocket jdk list
+21 (Temurin jdk-21.0.13.1+2, OpenJDK 21.0.13.1+2-LTS) (default)
+$ sprocket jdk default 21
+$ sprocket jdk current
+21 (Temurin jdk-21.0.13.1+2, OpenJDK 21.0.13.1+2-LTS) (default)
+```
+
+Versions are JDK major versions such as `8`, `17`, `21`, or `25` (the
+`temurin-` prefix and the `1.8` alias are also accepted). The first installed
+JDK becomes the default. Downloads come from the Adoptium API, are verified
+against the published SHA-256 checksum, and are unpacked to
+`~/.sprocket/jdk/<version>`. Use `--force` with `jdk install` to reinstall an
+existing version, and `--offline` to avoid network access. Set
+`SPROCKET_JDK=<version>` to override the default for a single invocation.
+
 Sprocket invokes the native `javac` and `java` commands from the JDK. Tool
 lookup order is:
 
 1. `SPROCKET_JAVAC` / `SPROCKET_JAVA` environment variables
-2. `javac` / `java` on `PATH`
-3. `$JAVA_HOME/bin/javac` / `$JAVA_HOME/bin/java`
+2. The active JDK installed by `sprocket jdk` (`SPROCKET_JDK` or
+   `~/.sprocket/jdk/default`)
+3. `javac` / `java` on `PATH`
+4. `$JAVA_HOME/bin/javac` / `$JAVA_HOME/bin/java`
 
 `javac` is invoked with an argument file to support large source trees without
 hitting command-line length limits. `sprocket build -v` prints the full

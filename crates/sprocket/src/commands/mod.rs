@@ -4,6 +4,7 @@ mod args;
 mod clean;
 mod cli;
 mod create;
+mod jdk;
 mod metadata;
 mod metadata_json;
 mod naming;
@@ -91,6 +92,10 @@ fn execute(cli: Cli, ui: Ui, offline: bool, locked: bool) -> Result<i32> {
         }
         Commands::Metadata(args) => {
             metadata::run(context, &args)?;
+            Ok(0)
+        }
+        Commands::Jdk(args) => {
+            jdk::run(context, &args)?;
             Ok(0)
         }
     }

@@ -7,8 +7,10 @@
 mod build;
 mod classpath;
 mod commands;
+mod jdk;
 mod lockfile;
 mod manifest;
+mod paths;
 mod pom;
 mod repository;
 mod resolver;

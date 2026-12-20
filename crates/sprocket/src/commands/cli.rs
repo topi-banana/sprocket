@@ -5,7 +5,8 @@ use clap::{Parser, Subcommand};
 use crate::ui::ColorChoice;
 
 use super::args::{
-    AddArgs, BuildArgs, CheckArgs, InitArgs, MetadataArgs, NewArgs, RunArgs, TestArgs, UpdateArgs,
+    AddArgs, BuildArgs, CheckArgs, InitArgs, JdkArgs, MetadataArgs, NewArgs, RunArgs, TestArgs,
+    UpdateArgs,
 };
 
 #[allow(clippy::struct_excessive_bools)]
@@ -76,4 +77,6 @@ pub(super) enum Commands {
     Update(UpdateArgs),
     /// Output the resolved dependency graph as JSON
     Metadata(MetadataArgs),
+    /// Manage downloaded JDKs
+    Jdk(JdkArgs),
 }

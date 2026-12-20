@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use clap::Args;
+use clap::{Args, Subcommand};
 
 #[derive(Debug, Args)]
 pub(super) struct NewArgs {
@@ -132,4 +132,41 @@ pub(super) struct MetadataArgs {
     /// Do not include dependencies
     #[arg(long)]
     pub(super) no_deps: bool,
+}
+
+#[derive(Debug, Args)]
+pub(super) struct JdkArgs {
+    #[command(subcommand)]
+    pub(super) command: JdkCommands,
+}
+
+#[derive(Debug, Subcommand)]
+pub(super) enum JdkCommands {
+    /// Download and install a Temurin JDK
+    Install(JdkInstallArgs),
+    /// List installed JDKs
+    List,
+    /// Set the default JDK used by Sprocket
+    Default(JdkVersionArgs),
+    /// Show the active JDK
+    Current,
+    /// Remove an installed JDK
+    Uninstall(JdkVersionArgs),
+}
+
+#[derive(Debug, Args)]
+pub(super) struct JdkInstallArgs {
+    /// JDK major version to install (for example, 21)
+    #[arg(value_name = "VERSION")]
+    pub(super) jdk_version: String,
+    /// Reinstall even if this version is already installed
+    #[arg(long)]
+    pub(super) force: bool,
+}
+
+#[derive(Debug, Args)]
+pub(super) struct JdkVersionArgs {
+    /// JDK major version (for example, 21)
+    #[arg(value_name = "VERSION")]
+    pub(super) jdk_version: String,
 }

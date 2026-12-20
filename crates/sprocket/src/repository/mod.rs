@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use crate::manifest::normalize_url;
+use crate::paths::sprocket_home;
 use crate::ui::Ui;
 
 pub(crate) use artifact::{artifact_details, packaging_artifact};
@@ -36,7 +37,7 @@ impl RepositoryClient {
             .timeout_read(Duration::from_secs(120))
             .timeout_write(Duration::from_secs(30))
             .build();
-        let cache_root = storage::sprocket_home().join("registry");
+        let cache_root = sprocket_home().join("registry");
         Self {
             cache_root,
             repositories: repositories

@@ -5,6 +5,7 @@
 //! file, just like Cargo. Builds shell out to the native `javac` tool.
 
 mod build;
+mod build_script;
 mod classpath;
 mod commands;
 mod jdk;

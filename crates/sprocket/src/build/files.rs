@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -88,4 +89,56 @@ pub(super) fn copy_resources(resources: &[(PathBuf, PathBuf)], output_dir: &Path
         })?;
     }
     Ok(())
+}
+
+pub(super) fn merge_resources(
+    base: &[(PathBuf, PathBuf)],
+    extra_dirs: &[PathBuf],
+) -> Result<Vec<(PathBuf, PathBuf)>> {
+    if extra_dirs.is_empty() {
+        return Ok(base.to_vec());
+    }
+    let mut resources: BTreeMap<PathBuf, PathBuf> = base
+        .iter()
+        .map(|(source, relative)| (relative.clone(), source.clone()))
+        .collect();
+    for dir in extra_dirs {
+        for (source, relative) in collect_resource_files(std::slice::from_ref(dir))? {
+            resources.insert(relative, source);
+        }
+    }
+    Ok(resources
+        .into_iter()
+        .map(|(relative, source)| (source, relative))
+        .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::merge_resources;
+    use std::path::PathBuf;
+
+    #[test]
+    fn generated_resource_dirs_override_base_resources() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let base = root.join("base");
+        let generated = root.join("generated");
+        std::fs::create_dir_all(&base).unwrap();
+        std::fs::create_dir_all(&generated).unwrap();
+        std::fs::write(base.join("a.txt"), "base-a").unwrap();
+        std::fs::write(base.join("b.txt"), "base-b").unwrap();
+        std::fs::write(generated.join("b.txt"), "generated-b").unwrap();
+        std::fs::write(generated.join("c.txt"), "generated-c").unwrap();
+
+        let base_files = vec![
+            (base.join("a.txt"), PathBuf::from("a.txt")),
+            (base.join("b.txt"), PathBuf::from("b.txt")),
+        ];
+        let merged = merge_resources(&base_files, &[generated]).unwrap();
+        assert_eq!(merged.len(), 3);
+        assert_eq!(merged[0].1, PathBuf::from("a.txt"));
+        assert_eq!(merged[1].0, root.join("generated/b.txt"));
+        assert_eq!(merged[2].1, PathBuf::from("c.txt"));
+    }
 }

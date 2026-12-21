@@ -24,6 +24,9 @@ junit = "4.13.2"
 [build-dependencies]
 lombok = "1.18.48"
 
+[build]
+script = "build.rhai"
+
 [repositories]
 local = "file:///tmp/m2"
 central = false
@@ -57,6 +60,10 @@ central = false
     assert_eq!(manifest.dev_dependencies().unwrap().len(), 1);
     assert_eq!(manifest.build_dependencies().unwrap().len(), 1);
     assert_eq!(manifest.repository_urls().unwrap(), vec!["file:///tmp/m2"]);
+    assert_eq!(
+        manifest.build_script_path(Path::new("/tmp/demo")),
+        Some(Path::new("/tmp/demo/build.rhai").to_path_buf())
+    );
     assert_eq!(
         manifest.main_source_roots(Path::new("/tmp/demo")),
         vec![Path::new("/tmp/demo/src/main/java")]

@@ -66,4 +66,13 @@ impl Manifest {
             .map(|path| project_dir.join(path))
             .collect()
     }
+
+    pub(crate) fn build_script_path(&self, project_dir: &Path) -> Option<PathBuf> {
+        self.build
+            .script
+            .as_deref()
+            .map(str::trim)
+            .filter(|path| !path.is_empty())
+            .map(|path| project_dir.join(path))
+    }
 }

@@ -31,6 +31,8 @@ pub(crate) struct BinConfig {
 pub(crate) struct BuildConfig {
     #[serde(default)]
     pub(super) release: Option<String>,
+    #[serde(default, alias = "build-script", alias = "build_script")]
+    pub(crate) script: Option<String>,
     #[serde(default, alias = "javac-args", alias = "javac_args", alias = "args")]
     pub(crate) javac_args: Vec<String>,
     #[serde(default)]

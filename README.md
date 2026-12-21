@@ -156,6 +156,52 @@ The entire build is skipped when sources, resources, compiler options, and the
 dependency classpath are unchanged.
 
 
+## Build scripts
+
+Packages can run a build script before compilation to generate sources,
+process resources, supply extra compile classpath entries, embed classes into
+the final jar, and customize jar manifest attributes:
+
+```toml
+[build]
+script = "build.rhai"
+```
+
+The script path is relative to the package root. Sprocket selects a script
+engine by file extension; Rhai (`.rhai`) is built in, and the execution layer is
+abstracted behind an internal `BuildScriptEngine` trait so other languages can
+be added without changing the build pipeline.
+
+Build scripts run in a fresh output directory (`out_dir()`) before sources are
+collected and fingerprinted. If the script or any file registered with
+`rerun_if_changed` is unchanged, the previous outputs and fingerprint are
+reused. `--offline` prevents `download` from fetching uncached files. Downloaded
+files can be persisted under `cache_dir()` (by default
+`~/.sprocket/build-cache`, or under `SPROCKET_HOME`).
+
+Available Rhai functions:
+
+- Context: `project_dir()`, `out_dir()`, `cache_dir()`, `package_name()`,
+  `package_version()`, `profile()` (`"debug"` or `"release"`), `offline()`
+- Script outputs:
+  - `add_source_dir(path)` — adds generated Java source roots to compilation
+  - `add_resource_dir(path)` — adds generated resources; files override package
+    resources with the same relative path
+  - `add_classpath(path)` — adds jars or directories to the compile classpath
+  - `embed_jar(path)` — merges a jar's entries into the final output jar
+    (manifests and signature files are skipped)
+  - `set_manifest_attribute(key, value)` — adds/overrides jar manifest entries
+  - `rerun_if_changed(path)` — registers an input file or directory for cache
+    invalidation
+- Files and network: `read_file`, `write_file`, `copy_file`, `create_dir`,
+  `exists`, `download(url, dest)`, `unzip(archive, dest)`, `replace_all(text,
+  from, to)`, `parse_json(text)`, `print(...)`
+
+Relative paths in script host calls and output directives are resolved against
+the package root; absolute paths (for example values returned by `out_dir()` or
+`cache_dir()`) are used as-is. `write_file` and `download` create parent
+directories automatically, and `download` reuses an existing destination file.
+
 ## Workspaces
 
 Sprocket supports Cargo-style workspaces. A virtual workspace root has a

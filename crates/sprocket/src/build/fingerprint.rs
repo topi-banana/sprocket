@@ -27,6 +27,9 @@ pub(super) fn compute_fingerprint(
     resource_files: &[(PathBuf, PathBuf)],
     release: Option<&str>,
     encoding: &str,
+    build_script_fingerprint: Option<&str>,
+    extra_classpath: &[PathBuf],
+    embed_jars: &[PathBuf],
     workspace_artifacts: &BTreeMap<String, PathBuf>,
 ) -> Result<String> {
     let mut hasher = Sha256::new();
@@ -52,6 +55,20 @@ pub(super) fn compute_fingerprint(
     );
     for arg in &project.manifest.build.javac_args {
         hash_part(&mut hasher, arg);
+    }
+    if let Some(build_script_fingerprint) = build_script_fingerprint {
+        hash_part(&mut hasher, "build-script");
+        hash_part(&mut hasher, build_script_fingerprint);
+    }
+    for path in extra_classpath {
+        hash_part(&mut hasher, "extra-classpath");
+        hash_part(&mut hasher, &path.to_string_lossy());
+        hash_path_content(&mut hasher, path)?;
+    }
+    for path in embed_jars {
+        hash_part(&mut hasher, "embed-jar");
+        hash_part(&mut hasher, &path.to_string_lossy());
+        hash_path_content(&mut hasher, path)?;
     }
     for entry in compile_entries {
         hash_part(&mut hasher, "compile");

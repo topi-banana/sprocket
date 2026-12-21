@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 
+use crate::build_script::run_build_script;
 use crate::classpath::compute_classpaths;
 use crate::repository::RepositoryClient;
 use crate::resolver::Resolution;
@@ -11,6 +12,7 @@ use crate::workspace::Workspace;
 
 use super::classpath::materialize_classpath;
 use super::compile::{CompileJob, compile_project};
+use super::files::{collect_files, merge_resources};
 use super::fingerprint::{compute_fingerprint, directory_has_entries};
 use super::flags::{BuildFlags, BuildResult};
 use super::jar::create_jar;
@@ -40,25 +42,39 @@ pub(super) fn build_package_resolved(
     let generated_dir = work_dir.join("generated-sources");
     let fingerprint_dir = work_dir.join(".sprocket");
 
-    let source_files = project.main_source_files()?;
+    let build_script = run_build_script(project, flags.release, flags.offline, ui)?;
+    let script_output = build_script.as_ref().map(|result| &result.output);
+
+    let mut source_roots = project.manifest.main_source_roots(&project.root);
+    if let Some(output) = script_output {
+        source_roots.extend(output.source_dirs.iter().cloned());
+    }
+    let source_files = collect_files(&source_roots, &["java"])?;
     if source_files.is_empty() {
-        let roots = project
-            .manifest
-            .main_source_roots(&project.root)
+        let roots = source_roots
             .iter()
             .map(|path| path.display().to_string())
             .collect::<Vec<_>>()
             .join(", ");
         bail!("no Java source files found (looked in {roots})");
     }
-    let resource_files = project.main_resource_files()?;
-    let compile_jars = materialize_classpath(
+    let base_resources = project.main_resource_files()?;
+    let resource_files = match script_output {
+        Some(output) if !output.resource_dirs.is_empty() => {
+            merge_resources(&base_resources, &output.resource_dirs)?
+        }
+        _ => base_resources,
+    };
+    let mut compile_jars = materialize_classpath(
         resolution,
         &classpaths.compile,
         &client,
         true,
         workspace_artifacts,
     )?;
+    let extra_classpath: Vec<PathBuf> =
+        script_output.map_or_else(Vec::new, |output| output.classpath.clone());
+    compile_jars.extend(extra_classpath.iter().cloned());
     let processor_jars = materialize_classpath(
         resolution,
         &classpaths.processor,
@@ -66,6 +82,13 @@ pub(super) fn build_package_resolved(
         true,
         workspace_artifacts,
     )?;
+    let embed_jars: Vec<PathBuf> =
+        script_output.map_or_else(Vec::new, |output| output.embed_jars.clone());
+    let manifest_attributes =
+        script_output.map_or_else(BTreeMap::new, |output| output.manifest.clone());
+    let build_script_fingerprint = build_script
+        .as_ref()
+        .map(|result| result.fingerprint.as_str());
 
     let release = project
         .manifest
@@ -88,6 +111,9 @@ pub(super) fn build_package_resolved(
         &resource_files,
         release.as_deref(),
         &encoding,
+        build_script_fingerprint,
+        &extra_classpath,
+        &embed_jars,
         workspace_artifacts,
     )?;
 
@@ -129,6 +155,8 @@ pub(super) fn build_package_resolved(
             &fingerprint_dir,
             &fingerprint,
             fresh,
+            &embed_jars,
+            &manifest_attributes,
         )?
     };
 
@@ -141,6 +169,7 @@ pub(super) fn build_package_resolved(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn update_jar(
     project: &Project,
     output_dir: &Path,
@@ -148,6 +177,8 @@ fn update_jar(
     fingerprint_dir: &Path,
     fingerprint: &str,
     fresh: bool,
+    embed_jars: &[PathBuf],
+    manifest_attributes: &BTreeMap<String, String>,
 ) -> Result<bool> {
     let jar_fingerprint_file = fingerprint_dir.join("fingerprint-jar");
     let previous_jar_fingerprint = std::fs::read_to_string(&jar_fingerprint_file).ok();
@@ -156,8 +187,14 @@ fn update_jar(
         return Ok(fresh);
     }
     let main_class = resolve_jar_main_class(project);
-    create_jar(output_dir, jar_path, main_class.as_deref())
-        .with_context(|| format!("failed to create jar `{}`", jar_path.display()))?;
+    create_jar(
+        output_dir,
+        jar_path,
+        main_class.as_deref(),
+        embed_jars,
+        manifest_attributes,
+    )
+    .with_context(|| format!("failed to create jar `{}`", jar_path.display()))?;
     std::fs::create_dir_all(fingerprint_dir).ok();
     std::fs::write(&jar_fingerprint_file, fingerprint).with_context(|| {
         format!(

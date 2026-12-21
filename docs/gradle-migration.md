@@ -195,11 +195,19 @@ JUnit 5 projects only need a Jupiter dependency; Sprocket fetches
 classpath. Use `sprocket test <filter>` to filter by class or method name and
 `sprocket test --no-run` to only compile tests.
 
+## Build scripts
+
+Tasks that generate sources, process resource templates, fetch extra compile
+classpath jars, embed jars into the output, or customize manifest attributes can
+be implemented in a Rhai build script configured with `[build] script =
+"build.rhai"`. See the "Build scripts" section of the README for the available
+functions and caching behavior.
+
 ## Scope and limitations
 
-Groovy/Kotlin code generation, Maven resource filtering templates, and custom
-Gradle plugins are outside the core build path; generate those files ahead of
-time and point `[lib] paths` at them if needed. Version catalogs and
-`platform(...)` BOM constraints still need concrete versions in manifests
+Groovy/Kotlin build script execution and arbitrary Gradle plugins are outside
+the core build path; move generated files into a Sprocket build script or
+generate them ahead of time and point `[lib] paths` at them. Version catalogs
+and `platform(...)` BOM constraints still need concrete versions in manifests
 (transitive parent POMs and BOM imports found inside published POMs are
 resolved automatically).

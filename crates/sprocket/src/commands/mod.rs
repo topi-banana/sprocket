@@ -8,6 +8,7 @@ mod jdk;
 mod metadata;
 mod metadata_json;
 mod naming;
+mod outdated;
 mod run_cmd;
 mod support;
 mod tasks;
@@ -90,6 +91,7 @@ fn execute(cli: Cli, ui: Ui, offline: bool, locked: bool) -> Result<i32> {
             tasks::update(context, &args)?;
             Ok(0)
         }
+        Commands::Outdated(args) => outdated::run(context, &args),
         Commands::Metadata(args) => {
             metadata::run(context, &args)?;
             Ok(0)

@@ -5,8 +5,8 @@ use clap::{Parser, Subcommand};
 use crate::ui::ColorChoice;
 
 use super::args::{
-    AddArgs, BuildArgs, CheckArgs, InitArgs, JdkArgs, MetadataArgs, NewArgs, RunArgs, TestArgs,
-    UpdateArgs,
+    AddArgs, BuildArgs, CheckArgs, InitArgs, JdkArgs, MetadataArgs, NewArgs, OutdatedArgs, RunArgs,
+    TestArgs, UpdateArgs,
 };
 
 #[allow(clippy::struct_excessive_bools)]
@@ -75,6 +75,8 @@ pub(super) enum Commands {
     Clean,
     /// Update dependencies recorded in the lock file
     Update(UpdateArgs),
+    /// Check for newer versions of dependencies declared in Sprocket.toml
+    Outdated(OutdatedArgs),
     /// Output the resolved dependency graph as JSON
     Metadata(MetadataArgs),
     /// Manage downloaded JDKs

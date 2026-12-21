@@ -28,7 +28,11 @@ impl RepositoryClient {
         })
     }
 
-    fn fetch_metadata_versions(&self, group: &str, artifact: &str) -> Result<Vec<String>> {
+    pub(crate) fn fetch_metadata_versions(
+        &self,
+        group: &str,
+        artifact: &str,
+    ) -> Result<Vec<String>> {
         let group_path = group.replace('.', "/");
         let rel_path = format!("{group_path}/{artifact}/maven-metadata.xml");
         let cache_path = self.cache_root.join(&rel_path);
@@ -75,7 +79,7 @@ impl RepositoryClient {
         if !fetched && !cache_path.is_file() {
             if self.offline {
                 bail!(
-                    "failed to resolve dynamic version for `{group}:{artifact}` while offline: metadata is not cached"
+                    "failed to fetch maven-metadata.xml for `{group}:{artifact}` while offline: metadata is not cached"
                 );
             }
             bail!(

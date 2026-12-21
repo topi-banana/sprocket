@@ -29,6 +29,7 @@ Hello, world!
 | `sprocket test [--release] [--no-run] [FILTER]` | Compile and run JUnit 4 / JUnit 5 tests |
 | `sprocket clean` | Remove `target/` |
 | `sprocket update` | Re-resolve dynamic version requirements and update the lock file |
+| `sprocket outdated` | Check for newer versions of dependencies declared in `Sprocket.toml` |
 | `sprocket metadata` | Print the resolved dependency graph as Cargo-like JSON |
 | `sprocket jdk install <version>` | Download a Temurin JDK into `~/.sprocket/jdk/<version>` |
 | `sprocket jdk list` | List installed JDKs |
@@ -257,6 +258,35 @@ dependencies = ["com.google.guava:failureaccess"]
 `--locked` fails if the manifest requires changing the lock file. `--offline`
 never makes HTTP requests and uses the local cache (`~/.sprocket/registry`,
 overridable with `SPROCKET_HOME`). `--frozen` combines both.
+
+## GitHub dependency updates
+
+Dependabot does not support the `Sprocket.toml` ecosystem. Sprocket instead
+provides `sprocket outdated` and a reusable GitHub Actions workflow that runs on
+a daily schedule and opens or updates a tracking issue when newer Maven releases
+are available:
+
+```yaml
+# .github/workflows/dependency-updates.yml
+name: Dependency updates
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  dependencies:
+    permissions:
+      contents: read
+      issues: write
+    uses: topi-banana/sprocket/.github/workflows/dependency-updates.yml@main
+```
+
+See [docs/github-dependency-updates.md](docs/github-dependency-updates.md) for
+details and options.
 
 ## JDK and tooling
 

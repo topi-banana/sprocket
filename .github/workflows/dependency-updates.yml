@@ -1,0 +1,117 @@
+name: Dependency updates
+
+on:
+  workflow_call:
+    inputs:
+      sprocket-repository:
+        description: Repository that contains Sprocket
+        required: false
+        type: string
+        default: topi-banana/sprocket
+      sprocket-ref:
+        description: Git ref of Sprocket to build
+        required: false
+        type: string
+        default: main
+      manifest-path:
+        description: Path to Sprocket.toml (defaults to the workspace root)
+        required: false
+        type: string
+        default: ""
+
+permissions: {}
+
+jobs:
+  outdated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Check out project
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check out Sprocket
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.sprocket-repository }}
+          ref: ${{ inputs.sprocket-ref }}
+          path: .sprocket-tool
+          persist-credentials: false
+
+      - name: Set up Rust
+        uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.17.0
+        with:
+          rustflags: ""
+
+      - name: Build Sprocket
+        working-directory: .sprocket-tool
+        run: |
+          set -euo pipefail
+          cargo build --release --locked
+          echo "${PWD}/target/release" >> "${GITHUB_PATH}"
+
+      - name: Check for dependency updates
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MANIFEST_PATH: ${{ inputs.manifest-path }}
+        run: |
+          set -euo pipefail
+
+          manifest_args=()
+          if [[ -n "${MANIFEST_PATH}" ]]; then
+            manifest_args=(--manifest-path "${MANIFEST_PATH}")
+          fi
+
+          sprocket "${manifest_args[@]}" outdated --format json > outdated.json
+          count="$(jq '.outdated' outdated.json)"
+
+          if [[ "${count}" -eq 0 ]]; then
+            {
+              echo "## Sprocket dependency updates"
+              echo
+              echo "All Sprocket dependencies are up to date."
+            } >> "${GITHUB_STEP_SUMMARY}"
+            gh issue list --state open --limit 100 \
+              --json number,title \
+              --jq '.[] | select(.title == "Dependency updates available") | .number' |
+              while read -r issue_number; do
+                gh issue close "${issue_number}" \
+                  --comment "All Sprocket dependencies are up to date."
+              done
+            exit 0
+          fi
+
+          {
+            echo "| Dependency | Current | Latest | Requirement | Manifest |"
+            echo "| --- | --- | --- | --- | --- |"
+            jq -r '.dependencies[] | select(.update_available) |
+              "| `\(.name)` | \(.current) | \(.latest) | `\(.requirement)` | `\(.manifest)` |"' \
+              outdated.json
+          } > outdated-table.md
+
+          {
+            echo "## Sprocket dependency updates"
+            echo
+            cat outdated-table.md
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+          {
+            echo "The scheduled Sprocket dependency check found ${count} update(s)."
+            echo
+            cat outdated-table.md
+            echo
+            echo "Update the versions in \`Sprocket.toml\`, then run \`sprocket update\` and the test suite."
+          } > issue.md
+
+          issue_number="$(gh issue list --state open --limit 100 \
+            --json number,title \
+            --jq 'first(.[] | select(.title == "Dependency updates available") | .number)')"
+          if [[ -n "${issue_number}" ]]; then
+            gh issue edit "${issue_number}" --body-file issue.md
+          else
+            gh issue create --title "Dependency updates available" --body-file issue.md
+          fi

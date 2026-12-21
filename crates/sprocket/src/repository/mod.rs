@@ -32,12 +32,20 @@ pub(crate) struct RepositoryClient {
 
 impl RepositoryClient {
     pub(crate) fn new(repositories: Vec<String>, offline: bool, ui: Ui) -> Self {
+        Self::with_cache_root(sprocket_home().join("registry"), repositories, offline, ui)
+    }
+
+    fn with_cache_root(
+        cache_root: PathBuf,
+        repositories: Vec<String>,
+        offline: bool,
+        ui: Ui,
+    ) -> Self {
         let agent = ureq::AgentBuilder::new()
             .timeout_connect(Duration::from_secs(30))
             .timeout_read(Duration::from_secs(120))
             .timeout_write(Duration::from_secs(30))
             .build();
-        let cache_root = sprocket_home().join("registry");
         Self {
             cache_root,
             repositories: repositories
@@ -48,6 +56,11 @@ impl RepositoryClient {
             ui,
             agent,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn new_for_test(cache_root: PathBuf, repositories: Vec<String>, ui: Ui) -> Self {
+        Self::with_cache_root(cache_root, repositories, false, ui)
     }
 
     fn artifact_rel_path(

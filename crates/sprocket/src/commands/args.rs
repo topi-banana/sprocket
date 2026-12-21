@@ -62,10 +62,10 @@ pub(super) struct AddArgs {
 
 #[derive(Debug, Clone, Default, Args)]
 pub(super) struct PackageSelection {
-    /// Build only the specified package(s)
+    /// Select the specified package(s)
     #[arg(short = 'p', long = "package", value_name = "SPEC")]
     pub(super) package: Vec<String>,
-    /// Build all workspace members
+    /// Select all workspace members
     #[arg(long, alias = "all")]
     pub(super) workspace: bool,
 }
@@ -122,6 +122,24 @@ pub(super) struct UpdateArgs {
     /// Update only the named package (or group:artifact)
     #[arg(short, long)]
     pub(super) package: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub(super) enum OutdatedFormat {
+    Table,
+    Json,
+}
+
+#[derive(Debug, Args)]
+pub(super) struct OutdatedArgs {
+    #[command(flatten)]
+    pub(super) selection: PackageSelection,
+    /// Output format
+    #[arg(long, value_enum, default_value_t = OutdatedFormat::Table)]
+    pub(super) format: OutdatedFormat,
+    /// Exit with status 1 when dependency updates are available
+    #[arg(long)]
+    pub(super) exit_code: bool,
 }
 
 #[derive(Debug, Args)]

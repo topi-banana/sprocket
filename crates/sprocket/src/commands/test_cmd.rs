@@ -19,7 +19,15 @@ pub(super) fn run(context: Context<'_>, args: &TestArgs) -> Result<()> {
         locked: context.locked,
         check_only: false,
     };
-    let build = build_workspace_members(&workspace, &selected, flags, true, context.ui)?;
+    let feature_options = args.feature_args.options();
+    let build = build_workspace_members(
+        &workspace,
+        &selected,
+        flags,
+        &feature_options,
+        true,
+        context.ui,
+    )?;
     let mut prepared = Vec::new();
     for &index in &selected {
         let project = &workspace.members[index];

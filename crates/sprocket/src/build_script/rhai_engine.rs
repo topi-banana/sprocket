@@ -73,6 +73,38 @@ fn register_context(engine: &mut Engine, request: &BuildScriptRequest<'_>) {
     let profile = request.profile.to_owned();
     engine.register_fn("profile", move || profile.clone());
 
+    let features = request.features.to_vec();
+    let features_list = features.clone();
+    engine.register_fn("features", move || -> rhai::Array {
+        features_list
+            .iter()
+            .map(|feature| Dynamic::from(feature.clone()))
+            .collect()
+    });
+
+    let features_alias = features.clone();
+    engine.register_fn("enabled_features", move || -> rhai::Array {
+        features_alias
+            .iter()
+            .map(|feature| Dynamic::from(feature.clone()))
+            .collect()
+    });
+
+    let features_contains = features.clone();
+    engine.register_fn("has_feature", move |name: &str| {
+        features_contains.iter().any(|feature| feature == name)
+    });
+
+    let features_enabled = features.clone();
+    engine.register_fn("feature_enabled", move |name: &str| {
+        features_enabled.iter().any(|feature| feature == name)
+    });
+
+    let features_enabled_alias = features;
+    engine.register_fn("is_feature_enabled", move |name: &str| {
+        features_enabled_alias.iter().any(|feature| feature == name)
+    });
+
     let offline = request.offline;
     engine.register_fn("offline", move || offline);
 }

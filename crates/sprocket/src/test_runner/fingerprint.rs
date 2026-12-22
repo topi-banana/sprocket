@@ -26,6 +26,10 @@ pub(super) fn compute_test_fingerprint(
     hash_str(&mut hasher, "sprocket-test-fingerprint-v1");
     hash_str(&mut hasher, &project.manifest.package.name);
     hash_str(&mut hasher, &project.manifest.package.version);
+    for feature in resolution.enabled_features(&project.manifest.package.name) {
+        hash_str(&mut hasher, "feature");
+        hash_str(&mut hasher, &feature);
+    }
     hash_str(&mut hasher, release.unwrap_or(""));
     hash_str(&mut hasher, encoding);
     if main_jar.is_file() {

@@ -58,6 +58,8 @@ pub(crate) struct Manifest {
     pub(crate) build: BuildConfig,
     #[serde(default)]
     test: TestConfig,
+    #[serde(default)]
+    pub(crate) features: BTreeMap<String, Vec<String>>,
 }
 
 impl Manifest {
@@ -97,6 +99,7 @@ impl Manifest {
         if self.package.version.trim().is_empty() {
             bail!("package version must not be empty");
         }
+        crate::features::validate_manifest_features(self)?;
         Ok(())
     }
 

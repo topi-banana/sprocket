@@ -13,18 +13,43 @@ pub(super) fn package_id(name: &str, version: &str, source: Option<&str>, root: 
     }
 }
 
-pub(super) fn dependency_json(key: &str, kind: Option<&str>) -> Value {
+pub(super) fn dependency_json(
+    key: &str,
+    kind: Option<&str>,
+    optional: bool,
+    features: &[String],
+    uses_default_features: bool,
+) -> Value {
     let (group, artifact) = key
         .split_once(':')
         .map_or((key, key), |(group, artifact)| (group, artifact));
+    dependency_json_full(
+        &format!("{group}:{artifact}"),
+        "*",
+        kind,
+        optional,
+        features,
+        uses_default_features,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn dependency_json_full(
+    name: &str,
+    req: &str,
+    kind: Option<&str>,
+    optional: bool,
+    features: &[String],
+    uses_default_features: bool,
+) -> Value {
     json!({
-        "name": format!("{group}:{artifact}"),
-        "req": "*",
+        "name": name,
+        "req": req,
         "kind": kind,
         "rename": null,
-        "optional": false,
-        "uses_default_features": false,
-        "features": [],
+        "optional": optional,
+        "uses_default_features": uses_default_features,
+        "features": features,
         "target": null,
         "registry": null,
     })
@@ -34,6 +59,7 @@ pub(super) fn member_package_json(
     member: &Project,
     id: &str,
     root_dependencies: &[Value],
+    features: &BTreeMap<String, Vec<String>>,
 ) -> Value {
     let package = &member.manifest.package;
     json!({
@@ -59,7 +85,7 @@ pub(super) fn member_package_json(
             "doctest": false,
             "test": true,
         }],
-        "features": {},
+        "features": features,
         "manifest_path": member.manifest_path.display().to_string(),
         "metadata": null,
         "publish": package.publish,
@@ -81,6 +107,7 @@ pub(super) fn node_json(
     id: &str,
     dependencies: &[String],
     id_by_name: &BTreeMap<String, String>,
+    features: &[String],
 ) -> Value {
     let dep_ids: Vec<String> = dependencies
         .iter()
@@ -101,7 +128,7 @@ pub(super) fn node_json(
         "id": id,
         "dependencies": dep_ids,
         "deps": deps,
-        "features": [],
+        "features": features,
     })
 }
 
@@ -114,7 +141,7 @@ pub(super) fn external_package_json(package: &LockedPackage, id: &str) -> Value 
         "license_file": null,
         "description": null,
         "source": package.source,
-        "dependencies": package.dependencies.iter().map(|dependency| dependency_json(dependency, None)).collect::<Vec<_>>(),
+        "dependencies": package.dependencies.iter().map(|dependency| dependency_json(dependency, None, false, &[], false)).collect::<Vec<_>>(),
         "targets": [],
         "features": {},
         "manifest_path": null,

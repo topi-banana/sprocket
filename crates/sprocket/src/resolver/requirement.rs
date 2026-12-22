@@ -9,9 +9,11 @@ use super::scope::{DependencySection, Scope};
 
 #[derive(Debug, Clone)]
 pub(crate) struct InternalRequirement {
+    pub(crate) key: String,
     pub(crate) member: String,
     pub(crate) scope: Scope,
     pub(crate) transitive: bool,
+    pub(crate) optional: bool,
     pub(crate) exclusions: Vec<Exclusion>,
     pub(crate) section: DependencySection,
 }
@@ -25,6 +27,8 @@ pub(crate) struct MemberRequirements {
 #[derive(Debug, Clone)]
 pub(crate) struct DirectRequirement {
     pub(crate) section: DependencySection,
+    pub(crate) key: String,
+    pub(crate) optional: bool,
     pub(crate) group: String,
     pub(crate) artifact: String,
     pub(crate) requirement: String,
@@ -81,9 +85,11 @@ pub(crate) fn collect_member_requirements(
             if let Some(path) = &dependency.path {
                 let member = resolve_path_member(path, project_root, member_roots, section_name)?;
                 result.internal.push(InternalRequirement {
+                    key: dependency.key,
                     member,
                     scope,
                     transitive: dependency.transitive,
+                    optional: dependency.optional,
                     exclusions: dependency.exclusions,
                     section,
                 });
@@ -98,6 +104,8 @@ pub(crate) fn collect_member_requirements(
             };
             result.external.push(DirectRequirement {
                 section,
+                key: dependency.key,
+                optional: dependency.optional,
                 group: dependency.group,
                 artifact: dependency.artifact,
                 requirement: requirement.clone(),

@@ -3,6 +3,7 @@ use std::path::PathBuf;
 
 use anyhow::{Result, bail};
 
+use crate::features::FeatureOptions;
 use crate::lockfile::Lockfile;
 use crate::resolver::{Resolution, ResolveOptions, collect_member_requirements, resolve_workspace};
 use crate::ui::Ui;
@@ -18,6 +19,8 @@ pub(crate) struct ResolveFlags {
 pub(crate) fn resolve_workspace_project(
     workspace: &Workspace,
     flags: ResolveFlags,
+    feature_options: &FeatureOptions,
+    selected: &[usize],
     ui: Ui,
     write_lock: bool,
 ) -> Result<Resolution> {
@@ -34,6 +37,8 @@ pub(crate) fn resolve_workspace_project(
             offline: flags.offline,
             update: flags.update,
         },
+        feature_options,
+        selected,
         ui,
     )?;
     if resolution.lock_changed {

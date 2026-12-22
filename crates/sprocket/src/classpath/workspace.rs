@@ -28,20 +28,25 @@ impl ClasspathBuilder<'_> {
         let target_requirements = self.resolution.members.get(target).ok_or_else(|| {
             anyhow!("workspace member `{target}` is missing from dependency resolution")
         })?;
-        self.push_external_dependencies(state, target_requirements);
-        self.push_internal_dependencies(state, target_requirements);
+        self.push_external_dependencies(state, target, target_requirements);
+        self.push_internal_dependencies(state, target, target_requirements);
         Ok(())
     }
 
     fn push_external_dependencies(
         &mut self,
         state: &State,
+        target: &str,
         target_requirements: &MemberRequirements,
     ) {
         let requirements = target_requirements
             .external
             .iter()
-            .filter(|requirement| requirement.section == DependencySection::Normal);
+            .filter(|requirement| requirement.section == DependencySection::Normal)
+            .filter(|requirement| {
+                self.resolution
+                    .dependency_enabled(target, &requirement.key, requirement.optional)
+            });
         for requirement in requirements {
             let Some(child_maven_scope) = transitive_maven_scope(requirement.scope) else {
                 continue;
@@ -83,12 +88,17 @@ impl ClasspathBuilder<'_> {
     fn push_internal_dependencies(
         &mut self,
         state: &State,
+        target: &str,
         target_requirements: &MemberRequirements,
     ) {
         let requirements = target_requirements
             .internal
             .iter()
-            .filter(|requirement| requirement.section == DependencySection::Normal);
+            .filter(|requirement| requirement.section == DependencySection::Normal)
+            .filter(|requirement| {
+                self.resolution
+                    .dependency_enabled(target, &requirement.key, requirement.optional)
+            });
         for requirement in requirements {
             let Some(child_maven_scope) = transitive_maven_scope(requirement.scope) else {
                 continue;

@@ -8,6 +8,7 @@ mod build;
 mod build_script;
 mod classpath;
 mod commands;
+mod features;
 mod jdk;
 mod lockfile;
 mod manifest;

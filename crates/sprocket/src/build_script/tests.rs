@@ -52,6 +52,7 @@ if profile() != "debug" { throw "unexpected profile"; }
         package_name: "demo",
         package_version: "0.1.0",
         profile: "debug",
+        features: &[],
         offline: true,
         ui: test_ui(),
     };
@@ -122,10 +123,10 @@ script = "build.rhai"
         false,
     );
 
-    let first = run_build_script(&project, false, true, test_ui())
+    let first = run_build_script(&project, &[], false, true, test_ui())
         .unwrap()
         .expect("script should run");
-    let second = run_build_script(&project, false, true, test_ui())
+    let second = run_build_script(&project, &[], false, true, test_ui())
         .unwrap()
         .expect("cached script result should be reused");
     assert_eq!(first.fingerprint, second.fingerprint);
@@ -136,8 +137,50 @@ script = "build.rhai"
     );
 
     fs::write(root.join("input.txt"), "two").unwrap();
-    let third = run_build_script(&project, false, true, test_ui())
+    let third = run_build_script(&project, &[], false, true, test_ui())
         .unwrap()
         .unwrap();
     assert_ne!(first.fingerprint, third.fingerprint);
+
+    let with_feature = run_build_script(&project, &["extra".to_owned()], false, true, test_ui())
+        .unwrap()
+        .unwrap();
+    assert_ne!(third.fingerprint, with_feature.fingerprint);
+}
+
+#[test]
+fn rhai_engine_exposes_enabled_features() {
+    let temp = tempdir().unwrap();
+    let root = temp.path();
+    let out_dir = root.join("out");
+    let cache_dir = root.join("cache");
+    fs::create_dir_all(&out_dir).unwrap();
+    fs::create_dir_all(&cache_dir).unwrap();
+    let script_path = root.join("build.rhai");
+    fs::write(
+        &script_path,
+        r#"
+if !has_feature("fast") { throw "missing fast feature"; }
+if !feature_enabled("extra") { throw "missing extra feature"; }
+if !is_feature_enabled("fast") { throw "missing fast alias"; }
+if has_feature("missing") { throw "unexpected missing feature"; }
+if features().len() != 2 { throw "unexpected feature count"; }
+if enabled_features().len() != 2 { throw "unexpected enabled feature count"; }
+"#,
+    )
+    .unwrap();
+    let features = vec!["extra".to_owned(), "fast".to_owned()];
+    let request = BuildScriptRequest {
+        script_path: &script_path,
+        project_root: root,
+        out_dir: &out_dir,
+        cache_dir: &cache_dir,
+        package_name: "demo",
+        package_version: "0.1.0",
+        profile: "debug",
+        features: &features,
+        offline: true,
+        ui: test_ui(),
+    };
+    RhaiBuildScriptEngine.run(&request).unwrap();
 }

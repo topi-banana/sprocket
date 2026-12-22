@@ -57,7 +57,14 @@ pub(super) fn run(context: Context<'_>, args: &AddArgs) -> Result<()> {
             .ok_or_else(|| anyhow!("`{section}` in Sprocket.toml is not a table"))?;
         for addition in &additions {
             let key = format!("{}:{}", addition.group, addition.artifact);
-            table.insert(&key, toml_edit::value(addition.requirement.clone()));
+            if args.optional {
+                let mut inline = toml_edit::InlineTable::new();
+                inline.insert("version", addition.requirement.clone().into());
+                inline.insert("optional", true.into());
+                table.insert(&key, toml_edit::Value::InlineTable(inline).into());
+            } else {
+                table.insert(&key, toml_edit::value(addition.requirement.clone()));
+            }
         }
     }
     let updated = document.to_string();
@@ -72,6 +79,8 @@ pub(super) fn run(context: Context<'_>, args: &AddArgs) -> Result<()> {
             locked: context.locked,
             update: false,
         },
+        &crate::features::FeatureOptions::default(),
+        &[member_index],
         context.ui,
         true,
     );

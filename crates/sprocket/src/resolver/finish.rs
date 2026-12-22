@@ -3,6 +3,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result, anyhow};
 
+use crate::features::{FeatureOptions, resolve_features};
 use crate::lockfile::Lockfile;
 use crate::repository::RepositoryClient;
 use crate::ui::Ui;
@@ -47,6 +48,7 @@ impl Resolver {
             poms,
             relocations: self.relocations.clone(),
             members: member_map,
+            features: BTreeMap::new(),
         })
     }
 }
@@ -55,8 +57,11 @@ pub(crate) fn resolve_workspace(
     workspace: &crate::workspace::Workspace,
     existing_lock: Option<&Lockfile>,
     options: ResolveOptions,
+    feature_options: &FeatureOptions,
+    selected: &[usize],
     ui: Ui,
 ) -> Result<Resolution> {
+    let active_features = resolve_features(workspace, selected, feature_options)?;
     let client = RepositoryClient::new(workspace.repositories.clone(), options.offline, ui);
     let mut resolver = Resolver::new(client, existing_lock, options.update);
     let member_roots: BTreeMap<PathBuf, String> = workspace
@@ -82,7 +87,8 @@ pub(crate) fn resolve_workspace(
     let spinner = ui.spinner("Resolving dependencies");
     let result = resolver.finish_workspace_resolution(&member_inputs, existing_lock);
     spinner.finish_and_clear();
-    let resolution = result?;
+    let mut resolution = result?;
+    resolution.features = active_features;
     if ui.verbose > 0 {
         ui.verbose(&format!(
             "resolved {} packages",

@@ -13,6 +13,7 @@ use std::rc::Rc;
 
 use anyhow::Result;
 
+use crate::features::MemberFeatures;
 use crate::lockfile::Lockfile;
 use crate::pom::EffectivePom;
 use crate::repository::RepositoryClient;
@@ -35,6 +36,22 @@ pub(crate) struct Resolution {
     pub(crate) poms: BTreeMap<String, EffectivePom>,
     pub(crate) relocations: BTreeMap<String, String>,
     pub(crate) members: BTreeMap<String, MemberRequirements>,
+    pub(crate) features: BTreeMap<String, MemberFeatures>,
+}
+
+impl Resolution {
+    pub(crate) fn enabled_features(&self, member: &str) -> Vec<String> {
+        self.features
+            .get(member)
+            .map(MemberFeatures::names)
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn dependency_enabled(&self, member: &str, key: &str, optional: bool) -> bool {
+        self.features
+            .get(member)
+            .is_none_or(|features| features.dependency_enabled(key, optional))
+    }
 }
 
 struct Resolver {

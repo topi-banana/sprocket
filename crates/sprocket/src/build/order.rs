@@ -54,6 +54,9 @@ fn visit_build_member(
     })?;
     let include_all_sections = include_dev_dependencies && selected.contains(&index);
     for requirement in &requirements.internal {
+        if !resolution.dependency_enabled(name, &requirement.key, requirement.optional) {
+            continue;
+        }
         if !include_all_sections && requirement.section != DependencySection::Normal {
             continue;
         }

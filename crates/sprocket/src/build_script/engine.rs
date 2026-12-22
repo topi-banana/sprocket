@@ -26,6 +26,7 @@ pub(crate) struct BuildScriptRequest<'a> {
     pub(crate) package_name: &'a str,
     pub(crate) package_version: &'a str,
     pub(crate) profile: &'a str,
+    pub(crate) features: &'a [String],
     pub(crate) offline: bool,
     pub(crate) ui: Ui,
 }

@@ -2,6 +2,8 @@ use std::path::PathBuf;
 
 use clap::{Args, Subcommand};
 
+use crate::features::FeatureOptions;
+
 #[derive(Debug, Args)]
 pub(super) struct NewArgs {
     /// Directory to create
@@ -55,6 +57,9 @@ pub(super) struct AddArgs {
     /// Add to [build-dependencies] (annotation processors)
     #[arg(long)]
     pub(super) build: bool,
+    /// Mark the added dependencies as optional
+    #[arg(long)]
+    pub(super) optional: bool,
     /// Package to modify when run from a workspace root
     #[arg(short = 'p', long = "package", value_name = "SPEC")]
     pub(super) package: Option<String>,
@@ -70,6 +75,29 @@ pub(super) struct PackageSelection {
     pub(super) workspace: bool,
 }
 
+#[derive(Debug, Clone, Default, Args)]
+pub(super) struct FeatureArgs {
+    /// Space or comma separated list of features to activate
+    #[arg(long, value_name = "FEATURES", action = clap::ArgAction::Append)]
+    pub(super) features: Vec<String>,
+    /// Activate all available features
+    #[arg(long)]
+    pub(super) all_features: bool,
+    /// Do not activate the `default` feature
+    #[arg(long)]
+    pub(super) no_default_features: bool,
+}
+
+impl FeatureArgs {
+    pub(super) fn options(&self) -> FeatureOptions {
+        FeatureOptions {
+            features: self.features.clone(),
+            all_features: self.all_features,
+            no_default_features: self.no_default_features,
+        }
+    }
+}
+
 #[derive(Debug, Args)]
 pub(super) struct BuildArgs {
     /// Build artifacts in release mode
@@ -77,6 +105,8 @@ pub(super) struct BuildArgs {
     pub(super) release: bool,
     #[command(flatten)]
     pub(super) selection: PackageSelection,
+    #[command(flatten)]
+    pub(super) feature_args: FeatureArgs,
 }
 
 #[derive(Debug, Args)]
@@ -86,6 +116,8 @@ pub(super) struct CheckArgs {
     pub(super) release: bool,
     #[command(flatten)]
     pub(super) selection: PackageSelection,
+    #[command(flatten)]
+    pub(super) feature_args: FeatureArgs,
 }
 
 #[derive(Debug, Args)]
@@ -98,6 +130,8 @@ pub(super) struct TestArgs {
     pub(super) no_run: bool,
     #[command(flatten)]
     pub(super) selection: PackageSelection,
+    #[command(flatten)]
+    pub(super) feature_args: FeatureArgs,
     /// Only run tests whose class name contains this string
     pub(super) filter: Option<String>,
 }
@@ -112,6 +146,8 @@ pub(super) struct RunArgs {
     pub(super) bin: Option<String>,
     #[command(flatten)]
     pub(super) selection: PackageSelection,
+    #[command(flatten)]
+    pub(super) feature_args: FeatureArgs,
     /// Arguments passed to the program
     #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
     pub(super) args: Vec<String>,
@@ -150,6 +186,8 @@ pub(super) struct MetadataArgs {
     /// Do not include dependencies
     #[arg(long)]
     pub(super) no_deps: bool,
+    #[command(flatten)]
+    pub(super) feature_args: FeatureArgs,
 }
 
 #[derive(Debug, Args)]

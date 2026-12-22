@@ -13,71 +13,95 @@ pub(crate) fn normalize_dependency(
     let key = key.trim();
     let (key_group, key_artifact, key_version) = parse_dependency_key(key);
 
-    let (version, group, artifact, scope, classifier, kind, excludes, transitive, force, path) =
-        match spec {
-            DependencySpec::Version(version) => (
-                Some(version.trim().to_owned()),
-                key_group,
-                key_artifact,
-                None,
-                None,
-                None,
-                Vec::new(),
-                true,
-                false,
-                None,
-            ),
-            DependencySpec::Table(table) => {
-                if table.workspace {
-                    bail!(
-                        "dependency `{key}` in [{section}] inherits from workspace.dependencies, but no workspace root was found"
-                    );
-                }
-                let version = table
-                    .version
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|v| !v.is_empty())
-                    .map(str::to_owned)
-                    .or(key_version);
-                let group = table
-                    .group
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|v| !v.is_empty())
-                    .map(str::to_owned)
-                    .or(key_group);
-                let artifact = if let Some(artifact) = table
-                    .artifact
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|v| !v.is_empty())
-                {
-                    Some(artifact.to_owned())
-                } else if key.contains(':') {
-                    key_artifact
-                } else {
-                    Some(key.to_owned())
-                };
-                (
-                    version,
-                    group,
-                    artifact,
-                    table.scope.clone(),
-                    table.classifier.clone(),
-                    table.kind.clone(),
-                    table.excludes.clone(),
-                    table.transitive.unwrap_or(true),
-                    table.force,
-                    table
-                        .path
-                        .as_deref()
-                        .map(str::trim)
-                        .filter(|value| !value.is_empty())
-                        .map(str::to_owned),
-                )
+    let (
+        version,
+        group,
+        artifact,
+        scope,
+        classifier,
+        kind,
+        excludes,
+        transitive,
+        force,
+        optional,
+        features,
+        default_features,
+        path,
+    ) = match spec {
+        DependencySpec::Version(version) => (
+            Some(version.trim().to_owned()),
+            key_group,
+            key_artifact,
+            None,
+            None,
+            None,
+            Vec::new(),
+            true,
+            false,
+            false,
+            Vec::new(),
+            true,
+            None,
+        ),
+        DependencySpec::Table(table) => {
+            if table.workspace {
+                bail!(
+                    "dependency `{key}` in [{section}] inherits from workspace.dependencies, but no workspace root was found"
+                );
             }
-        };
+            let version = table
+                .version
+                .as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_owned)
+                .or(key_version);
+            let group = table
+                .group
+                .as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_owned)
+                .or(key_group);
+            let artifact = if let Some(artifact) = table
+                .artifact
+                .as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+            {
+                Some(artifact.to_owned())
+            } else if key.contains(':') {
+                key_artifact
+            } else {
+                Some(key.to_owned())
+            };
+            (
+                version,
+                group,
+                artifact,
+                table.scope.clone(),
+                table.classifier.clone(),
+                table.kind.clone(),
+                table.excludes.clone(),
+                table.transitive.unwrap_or(true),
+                table.force,
+                table.optional,
+                table
+                    .features
+                    .iter()
+                    .map(|feature| feature.trim().to_owned())
+                    .filter(|feature| !feature.is_empty())
+                    .collect(),
+                table.default_features.unwrap_or(true),
+                table
+                    .path
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_owned),
+            )
+        }
+    };
 
     let (group, artifact) = match (group, artifact) {
         (Some(group), Some(artifact)) => (group, artifact),
@@ -115,6 +139,7 @@ pub(crate) fn normalize_dependency(
     }
 
     Ok(NormalizedDependency {
+        key: key.to_owned(),
         group,
         artifact,
         version,
@@ -124,6 +149,9 @@ pub(crate) fn normalize_dependency(
         exclusions,
         transitive,
         force,
+        optional,
+        features,
+        default_features,
         path,
     })
 }

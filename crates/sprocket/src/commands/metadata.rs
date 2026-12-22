@@ -5,13 +5,16 @@ use anyhow::{Result, bail};
 use serde_json::json;
 
 use crate::build::{Project, ResolveFlags, resolve_workspace_project};
+use crate::features::effective_features;
+use crate::manifest::NormalizedDependency;
 use crate::resolver::Resolution;
 use crate::workspace::Workspace;
 
 use super::Context;
 use super::args::MetadataArgs;
 use super::metadata_json::{
-    dependency_json, external_package_json, member_package_json, node_json, package_id,
+    dependency_json, dependency_json_full, external_package_json, member_package_json, node_json,
+    package_id,
 };
 
 pub(super) fn run(context: Context<'_>, args: &MetadataArgs) -> Result<()> {
@@ -22,6 +25,8 @@ pub(super) fn run(context: Context<'_>, args: &MetadataArgs) -> Result<()> {
         );
     }
     let workspace = Workspace::discover(context.manifest_path, context.target_dir)?;
+    let feature_options = args.feature_args.options();
+    let selected = workspace.select_members(&[], false)?;
     let resolution = if args.no_deps {
         None
     } else {
@@ -32,6 +37,8 @@ pub(super) fn run(context: Context<'_>, args: &MetadataArgs) -> Result<()> {
                 locked: context.locked,
                 update: false,
             },
+            &feature_options,
+            &selected,
             context.ui,
             true,
         )?)
@@ -59,8 +66,9 @@ pub(super) fn run(context: Context<'_>, args: &MetadataArgs) -> Result<()> {
     for member in &workspace.members {
         let name = &member.manifest.package.name;
         let id = id_by_name.get(name).cloned().unwrap_or_default();
-        let dependencies = root_dependencies(member, resolution.as_ref());
-        packages.push(member_package_json(member, &id, &dependencies));
+        let dependencies = root_dependencies(member, &workspace, resolution.as_ref())?;
+        let features = effective_features(&member.manifest)?;
+        packages.push(member_package_json(member, &id, &dependencies, &features));
         if let Some(resolution) = &resolution {
             let dependencies = resolution
                 .lockfile
@@ -69,7 +77,8 @@ pub(super) fn run(context: Context<'_>, args: &MetadataArgs) -> Result<()> {
                 .find(|package| package.is_root() && package.name == *name)
                 .map(|package| package.dependencies.clone())
                 .unwrap_or_default();
-            nodes.push(node_json(&id, &dependencies, &id_by_name));
+            let enabled = resolution.enabled_features(name);
+            nodes.push(node_json(&id, &dependencies, &id_by_name, &enabled));
         }
     }
 
@@ -80,7 +89,7 @@ pub(super) fn run(context: Context<'_>, args: &MetadataArgs) -> Result<()> {
             }
             let id = id_by_name.get(&package.name).cloned().unwrap_or_default();
             packages.push(external_package_json(package, &id));
-            nodes.push(node_json(&id, &package.dependencies, &id_by_name));
+            nodes.push(node_json(&id, &package.dependencies, &id_by_name, &[]));
         }
     }
 
@@ -143,40 +152,126 @@ fn build_package_ids(
     id_by_name
 }
 
-fn root_dependencies(member: &Project, resolution: Option<&Resolution>) -> Vec<serde_json::Value> {
+struct ManifestDependencyInfo {
+    group: String,
+    artifact: String,
+    key: String,
+    member: Option<String>,
+    requirement: String,
+    kind: Option<&'static str>,
+    optional: bool,
+    features: Vec<String>,
+    default_features: bool,
+}
+
+impl ManifestDependencyInfo {
+    fn matches(&self, name: &str) -> bool {
+        name == format!("{}:{}", self.group, self.artifact)
+            || name == self.key
+            || self.member.as_deref() == Some(name)
+    }
+}
+
+fn root_dependencies(
+    member: &Project,
+    workspace: &Workspace,
+    resolution: Option<&Resolution>,
+) -> Result<Vec<serde_json::Value>> {
+    let infos = collect_manifest_dependency_info(member, workspace)?;
     if let Some(resolution) = resolution {
-        return resolution
+        let names = resolution
             .lockfile
             .packages
             .iter()
             .find(|package| package.is_root() && package.name == member.manifest.package.name)
-            .map(|package| {
-                package
-                    .dependencies
-                    .iter()
-                    .map(|dependency| dependency_json(dependency, None))
-                    .collect()
-            })
+            .map(|package| package.dependencies.clone())
             .unwrap_or_default();
+        return Ok(names
+            .iter()
+            .map(|name| {
+                infos.iter().find(|info| info.matches(name)).map_or_else(
+                    || dependency_json(name, None, false, &[], false),
+                    |info| {
+                        dependency_json_full(
+                            name,
+                            &info.requirement,
+                            info.kind,
+                            info.optional,
+                            &info.features,
+                            info.default_features,
+                        )
+                    },
+                )
+            })
+            .collect());
     }
-    member
-        .manifest
-        .dependencies
-        .keys()
-        .map(|key| dependency_json(key, None))
-        .chain(
-            member
-                .manifest
-                .dev_dependencies
-                .keys()
-                .map(|key| dependency_json(key, Some("dev"))),
-        )
-        .chain(
-            member
-                .manifest
-                .build_dependencies
-                .keys()
-                .map(|key| dependency_json(key, Some("build"))),
-        )
-        .collect()
+    Ok(infos
+        .iter()
+        .map(|info| {
+            dependency_json_full(
+                &format!("{}:{}", info.group, info.artifact),
+                &info.requirement,
+                info.kind,
+                info.optional,
+                &info.features,
+                info.default_features,
+            )
+        })
+        .collect())
+}
+
+fn collect_manifest_dependency_info(
+    member: &Project,
+    workspace: &Workspace,
+) -> Result<Vec<ManifestDependencyInfo>> {
+    let sections: [(Option<&'static str>, Vec<NormalizedDependency>); 4] = [
+        (None, member.manifest.main_dependencies()?),
+        (Some("dev"), member.manifest.dev_dependencies()?),
+        (Some("build"), member.manifest.build_dependencies()?),
+        (Some("build"), member.manifest.annotation_processors()?),
+    ];
+    let mut result = Vec::new();
+    for (kind, dependencies) in sections {
+        for dependency in dependencies {
+            let path_member = dependency
+                .path
+                .as_deref()
+                .and_then(|path| workspace_member_for_path(workspace, &member.root, path));
+            result.push(ManifestDependencyInfo {
+                group: dependency.group,
+                artifact: dependency.artifact,
+                key: dependency.key,
+                member: path_member,
+                requirement: dependency.version.unwrap_or_else(|| "*".to_owned()),
+                kind,
+                optional: dependency.optional,
+                features: dependency.features,
+                default_features: dependency.default_features,
+            });
+        }
+    }
+    Ok(result)
+}
+
+fn workspace_member_for_path(
+    workspace: &Workspace,
+    project_root: &std::path::Path,
+    path: &str,
+) -> Option<String> {
+    let candidate = if std::path::Path::new(path).is_absolute() {
+        std::path::PathBuf::from(path)
+    } else {
+        project_root.join(path)
+    };
+    let canonical = candidate.canonicalize().ok()?;
+    let directory = if canonical.is_file() {
+        canonical.parent()?.to_path_buf()
+    } else {
+        canonical
+    };
+    workspace
+        .members
+        .iter()
+        .find(|member| member.root == directory)
+        .map(|member| member.manifest.package.name.clone())
 }

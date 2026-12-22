@@ -42,7 +42,9 @@ pub(super) fn build_package_resolved(
     let generated_dir = work_dir.join("generated-sources");
     let fingerprint_dir = work_dir.join(".sprocket");
 
-    let build_script = run_build_script(project, flags.release, flags.offline, ui)?;
+    let enabled_features = resolution.enabled_features(&project.manifest.package.name);
+    let build_script =
+        run_build_script(project, &enabled_features, flags.release, flags.offline, ui)?;
     let script_output = build_script.as_ref().map(|result| &result.output);
 
     let mut source_roots = project.manifest.main_source_roots(&project.root);

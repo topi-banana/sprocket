@@ -10,16 +10,29 @@ use super::add::normalize_package_name;
 use super::args::{BuildArgs, CheckArgs, PackageSelection, UpdateArgs};
 
 pub(super) fn build(context: Context<'_>, args: &BuildArgs) -> Result<()> {
-    run_build(context, &args.selection, args.release, false)
+    run_build(
+        context,
+        &args.selection,
+        &args.feature_args.options(),
+        args.release,
+        false,
+    )
 }
 
 pub(super) fn check(context: Context<'_>, args: &CheckArgs) -> Result<()> {
-    run_build(context, &args.selection, args.release, true)
+    run_build(
+        context,
+        &args.selection,
+        &args.feature_args.options(),
+        args.release,
+        true,
+    )
 }
 
 fn run_build(
     context: Context<'_>,
     selection: &PackageSelection,
+    features: &crate::features::FeatureOptions,
     release: bool,
     check_only: bool,
 ) -> Result<()> {
@@ -35,6 +48,7 @@ fn run_build(
             locked: context.locked,
             check_only,
         },
+        features,
         false,
         context.ui,
     )?;
@@ -52,6 +66,7 @@ pub(super) fn update(context: Context<'_>, args: &UpdateArgs) -> Result<()> {
             "selective updates are not supported yet (`{ga}`); run `sprocket update` to update all dependencies"
         );
     }
+    let selected = workspace.select_members(&[], false)?;
     let resolution = resolve_workspace_project(
         &workspace,
         ResolveFlags {
@@ -59,6 +74,8 @@ pub(super) fn update(context: Context<'_>, args: &UpdateArgs) -> Result<()> {
             locked: context.locked,
             update: true,
         },
+        &crate::features::FeatureOptions::default(),
+        &selected,
         context.ui,
         true,
     )?;

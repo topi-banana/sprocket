@@ -3,6 +3,7 @@ use std::time::Instant;
 
 use anyhow::{Result, anyhow};
 
+use crate::features::FeatureOptions;
 use crate::repository::RepositoryClient;
 use crate::ui::Ui;
 use crate::workspace::Workspace;
@@ -18,12 +19,20 @@ pub(crate) fn run_main(
     workspace: &Workspace,
     member_index: usize,
     flags: BuildFlags,
+    feature_options: &FeatureOptions,
     ui: Ui,
     bin: Option<&str>,
     run_args: &[String],
 ) -> Result<i32> {
     let started = Instant::now();
-    let build = build_workspace_members(workspace, &[member_index], flags, false, ui)?;
+    let build = build_workspace_members(
+        workspace,
+        &[member_index],
+        flags,
+        feature_options,
+        false,
+        ui,
+    )?;
     ui.finish(if flags.release { "release" } else { "dev" }, started);
     let project = &workspace.members[member_index];
     let member_name = &project.manifest.package.name;

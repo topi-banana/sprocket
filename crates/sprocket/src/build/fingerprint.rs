@@ -38,6 +38,10 @@ pub(super) fn compute_fingerprint(
     hash_part(&mut hasher, if release_profile { "release" } else { "dev" });
     hash_part(&mut hasher, &project.manifest.package.name);
     hash_part(&mut hasher, &project.manifest.package.version);
+    for feature in resolution.enabled_features(&project.manifest.package.name) {
+        hash_part(&mut hasher, "feature");
+        hash_part(&mut hasher, &feature);
+    }
     hash_part(&mut hasher, project.manifest.lib_name());
     hash_part(
         &mut hasher,

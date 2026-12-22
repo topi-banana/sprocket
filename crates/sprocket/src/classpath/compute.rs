@@ -36,6 +36,13 @@ impl ClasspathBuilder<'_> {
         })?;
 
         for requirement in &requirements.external {
+            if !self.resolution.dependency_enabled(
+                member_name,
+                &requirement.key,
+                requirement.optional,
+            ) {
+                continue;
+            }
             let ga = requirement.ga();
             let version = self.resolution.lockfile.find(&ga).map_or_else(
                 || requirement.version.clone(),
@@ -55,6 +62,13 @@ impl ClasspathBuilder<'_> {
             });
         }
         for requirement in &requirements.internal {
+            if !self.resolution.dependency_enabled(
+                member_name,
+                &requirement.key,
+                requirement.optional,
+            ) {
+                continue;
+            }
             let version = self
                 .workspace
                 .member_by_name(&requirement.member)

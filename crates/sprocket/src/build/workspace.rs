@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use anyhow::Result;
 
+use crate::features::FeatureOptions;
 use crate::ui::Ui;
 use crate::workspace::Workspace;
 
@@ -14,6 +15,7 @@ pub(crate) fn build_workspace_members(
     workspace: &Workspace,
     selected: &[usize],
     flags: BuildFlags,
+    feature_options: &FeatureOptions,
     include_dev_dependencies: bool,
     ui: Ui,
 ) -> Result<WorkspaceBuild> {
@@ -24,6 +26,8 @@ pub(crate) fn build_workspace_members(
             locked: flags.locked,
             update: false,
         },
+        feature_options,
+        selected,
         ui,
         true,
     )?;

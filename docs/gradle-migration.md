@@ -106,6 +106,26 @@ Dynamic Gradle-style requirements (`1.+`, `latest.release`) and Maven ranges
 (`[1.0,2.0)`) are supported. They resolve to an exact version stored in
 `Sprocket.lock`; run `sprocket update` to refresh them.
 
+## Features and optional dependencies
+
+Gradle's optional dependencies and feature variants map to Sprocket's
+`optional = true` dependencies and `[features]` table:
+
+```toml
+[dependencies]
+"com.example:json-support" = { version = "1.0.0", optional = true }
+
+[features]
+default = ["json"]
+json = ["dep:json-support"]
+```
+
+Enable features with `sprocket build --features json` (or
+`--no-default-features` / `--all-features`). Build scripts can inspect enabled
+features with `has_feature("json")` / `features()`. Since Java has no
+compile-time `cfg`, features switch dependency classpaths and can drive
+conditional generation inside build scripts.
+
 ## Source layout and resources
 
 - Default main source root: `src/main/java`

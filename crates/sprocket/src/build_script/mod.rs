@@ -21,7 +21,7 @@ use rhai_engine::RhaiBuildScriptEngine;
 
 pub(crate) use output::BuildScriptOutput;
 
-const STATE_VERSION: u32 = 1;
+const STATE_VERSION: u32 = 2;
 const OUT_DIR_NAME: &str = "out";
 const STATE_FILE_NAME: &str = "state.json";
 const BUILD_SCRIPT_DIR_NAME: &str = "build-script";
@@ -47,6 +47,7 @@ struct BuildScriptState {
 #[allow(clippy::too_many_lines)]
 pub(crate) fn run_build_script(
     project: &Project,
+    features: &[String],
     release: bool,
     offline: bool,
     ui: Ui,
@@ -93,6 +94,7 @@ pub(crate) fn run_build_script(
         &project.manifest.package.name,
         &project.manifest.package.version,
         profile,
+        features,
     );
     let work_dir = project.work_dir(release);
     let state_dir = work_dir.join(BUILD_SCRIPT_DIR_NAME);
@@ -149,6 +151,7 @@ pub(crate) fn run_build_script(
         package_name: &project.manifest.package.name,
         package_version: &project.manifest.package.version,
         profile,
+        features,
         offline,
         ui,
     };
@@ -337,13 +340,18 @@ fn context_key(
     name: &str,
     version: &str,
     profile: &str,
+    features: &[String],
 ) -> String {
     let script_path = script_path.to_string_lossy();
     let mut hasher = Sha256::new();
-    hasher.update(b"sprocket-build-script-context-v1\0");
+    hasher.update(b"sprocket-build-script-context-v2\0");
     for part in [language, script_path.as_ref(), name, version, profile] {
         hasher.update((part.len() as u64).to_le_bytes());
         hasher.update(part.as_bytes());
+    }
+    for feature in features {
+        hasher.update((feature.len() as u64).to_le_bytes());
+        hasher.update(feature.as_bytes());
     }
     hex::encode(hasher.finalize())
 }

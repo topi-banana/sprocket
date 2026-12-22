@@ -38,9 +38,12 @@ Hello, world!
 | `sprocket jdk uninstall <version>` | Remove an installed JDK |
 
 Workspace-aware commands accept Cargo's selection flags: `-p/--package <SPEC>`
-and `--workspace` (alias `--all`). Global flags mirror Cargo: `-q/--quiet`,
-`-v/--verbose`, `--color`, `--manifest-path`, `--target-dir`, `--offline`,
-`--locked`, and `--frozen`.
+and `--workspace` (alias `--all`). Build commands (`build`, `check`, `test`,
+`run`, and `metadata`) accept Cargo's feature flags: `--features <FEATURES>`
+(space or comma separated, repeatable), `--all-features`, and
+`--no-default-features`. Global flags mirror Cargo: `-q/--quiet`, `-v/--verbose`,
+`--color`, `--manifest-path`, `--target-dir`, `--offline`, `--locked`, and
+`--frozen`.
 Downloads and dependency resolution display `indicatif` progress bars on a
 terminal. Status lines use Cargo's right-aligned layout and colors.
 
@@ -90,7 +93,8 @@ String values are exact Maven versions, dynamic Gradle-style versions (`1.+`,
 ```toml
 [dependencies]
 "com.google.guava:guava" = { version = "33.4.0-jre", exclude = ["com.google.guava:failureaccess"] }
-"com.example:optional-dep" = { version = "1.0.0", transitive = false }
+"com.example:optional-dep" = { version = "1.0.0", optional = true }
+"com.example:no-transitive" = { version = "1.0.0", transitive = false }
 "com.example:tools" = { version = "1.0.0", scope = "runtime" }
 "com.example:native" = { version = "1.0.0", classifier = "linux-x86_64" }
 "com.example:model" = { version = "1.0.0", type = "test-jar", scope = "test" }
@@ -101,12 +105,57 @@ String values are exact Maven versions, dynamic Gradle-style versions (`1.+`,
 - Exclusions accept `"group:artifact"`, `"group:*"`, `"*:artifact"`, or tables
   `{ group = "...", artifact = "..." }`.
 - `transitive = false` resolves only the direct artifact.
+- `optional = true` makes the dependency opt-in through `[features]` (or an
+  implicit feature named after the dependency key).
+- `features = [...]` enables features of a workspace path dependency;
+  `default-features = false` disables its default features.
 - `force = true` pins a direct dependency version during conflict resolution.
 - Conflicts are resolved Gradle-style: the highest requested Maven version
   wins unless a dependency is forced.
 - Maven parent POMs, properties, dependency management, imported BOMs,
   exclusions, optional dependencies, scopes, classifiers, packaging types, and
   relocations are understood while resolving transitive dependencies.
+
+### Features
+
+Optional dependencies and feature flags work like Cargo features. Java has no
+compile-time `cfg` attributes, so features affect dependency resolution,
+classpaths, build scripts, fingerprinting, and metadata instead of source
+conditional compilation.
+
+```toml
+[dependencies]
+"com.example:json-support" = { version = "1.0.0", optional = true }
+"com.example:extra" = { version = "1.0.0", optional = true }
+shared = { path = "../shared", default-features = false, features = ["fast"] }
+
+[features]
+default = ["json"]
+json = ["dep:json-support"]
+extra = ["dep:extra", "shared/extra"]
+```
+
+- Optional dependencies are disabled by default and only appear on compile,
+  processor, runtime, and test classpaths when enabled by a feature.
+- Every optional dependency creates an implicit feature with the same name as
+  its dependency key, unless a `dep:<key>` entry is used anywhere in
+  `[features]`. For example, an optional dependency named `gson` can be enabled
+  with `--features gson`, or with a feature that lists `dep:gson`.
+- Feature entries may reference other features, `dep:<dependency>` to enable an
+  optional dependency, `dependency/feature` to enable a feature on a workspace
+  path dependency, or `dependency?/feature` to forward a feature only when the
+  optional dependency is already enabled.
+- Features are enabled transitively and unified across selected workspace
+  members and their workspace dependencies. Dependency tables can request
+  features with `features = [...]` and disable defaults with
+  `default-features = false`.
+- The `default` feature is enabled unless `--no-default-features` is passed.
+  `--all-features` enables every feature of the selected packages. Plain
+  `--features` names apply to selected packages; `package/feature` selects a
+  workspace member explicitly.
+- Feature selection is part of build and test fingerprints. The lock file still
+  records the full dependency graph, including optional dependencies, so
+  `--locked` remains stable when feature flags change.
 
 ### Source sets, targets, and compiler options
 
@@ -173,16 +222,19 @@ abstracted behind an internal `BuildScriptEngine` trait so other languages can
 be added without changing the build pipeline.
 
 Build scripts run in a fresh output directory (`out_dir()`) before sources are
-collected and fingerprinted. If the script or any file registered with
-`rerun_if_changed` is unchanged, the previous outputs and fingerprint are
-reused. `--offline` prevents `download` from fetching uncached files. Downloaded
+collected and fingerprinted. If the script, the selected feature set, or any
+file registered with `rerun_if_changed` is unchanged, the previous outputs and
+fingerprint are reused. `--offline` prevents `download` from fetching uncached files. Downloaded
 files can be persisted under `cache_dir()` (by default
 `~/.sprocket/build-cache`, or under `SPROCKET_HOME`).
 
 Available Rhai functions:
 
 - Context: `project_dir()`, `out_dir()`, `cache_dir()`, `package_name()`,
-  `package_version()`, `profile()` (`"debug"` or `"release"`), `offline()`
+  `package_version()`, `profile()` (`"debug"` or `"release"`), `offline()`,
+  `features()` / `enabled_features()` (enabled feature names),
+  `has_feature(name)` / `feature_enabled(name)` / `is_feature_enabled(name)`
+  (whether a feature is enabled for the package being built)
 - Script outputs:
   - `add_source_dir(path)` — adds generated Java source roots to compilation
   - `add_resource_dir(path)` — adds generated resources; files override package
@@ -265,7 +317,9 @@ Workspace behaviour:
   topological order first; cycles and undeclared path dependencies are errors.
 - Compile/runtime dependencies of a workspace dependency propagate to its
   consumers; dev- and build-dependencies do not propagate. `sprocket test`
-  builds internal test dependencies before compiling tests.
+  builds internal test dependencies before compiling tests. Selected features
+  and dependency feature requests propagate through workspace path
+  dependencies and are unified across the workspace.
 - At a virtual workspace root, `sprocket build`, `check`, and `test` operate on
   `default-members` (all members if not specified). Running from a member
   directory operates on that member. Use `-p <package>` or `--workspace` to

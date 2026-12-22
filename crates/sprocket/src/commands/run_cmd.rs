@@ -19,6 +19,7 @@ pub(super) fn run(context: Context<'_>, args: &RunArgs) -> Result<i32> {
             locked: context.locked,
             check_only: false,
         },
+        &args.feature_args.options(),
         context.ui,
         args.bin.as_deref(),
         &args.args,

@@ -79,13 +79,13 @@ pub(super) struct PackageSelection {
 pub(super) struct FeatureArgs {
     /// Space or comma separated list of features to activate
     #[arg(long, value_name = "FEATURES", action = clap::ArgAction::Append)]
-    pub(super) features: Vec<String>,
+    features: Vec<String>,
     /// Activate all available features
     #[arg(long)]
-    pub(super) all_features: bool,
+    all_features: bool,
     /// Do not activate the `default` feature
     #[arg(long)]
-    pub(super) no_default_features: bool,
+    no_default_features: bool,
 }
 
 impl FeatureArgs {

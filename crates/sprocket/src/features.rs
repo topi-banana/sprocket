@@ -16,8 +16,8 @@ pub(crate) struct FeatureOptions {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct MemberFeatures {
-    pub(crate) enabled: BTreeSet<String>,
-    pub(crate) optional_dependencies: BTreeSet<String>,
+    enabled: BTreeSet<String>,
+    optional_dependencies: BTreeSet<String>,
 }
 
 impl MemberFeatures {
@@ -169,7 +169,7 @@ fn validate_dep_reference(
     Ok(())
 }
 
-pub(crate) fn all_dependencies(manifest: &Manifest) -> Result<Vec<NormalizedDependency>> {
+fn all_dependencies(manifest: &Manifest) -> Result<Vec<NormalizedDependency>> {
     let mut dependencies = Vec::new();
     dependencies.extend(manifest.main_dependencies()?);
     dependencies.extend(manifest.dev_dependencies()?);

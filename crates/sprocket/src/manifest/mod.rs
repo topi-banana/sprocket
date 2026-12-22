@@ -31,7 +31,7 @@ use workspace_defaults::apply_workspace_defaults;
 pub(crate) struct Manifest {
     pub(crate) package: Package,
     #[serde(default)]
-    pub(crate) dependencies: BTreeMap<String, DependencySpec>,
+    dependencies: BTreeMap<String, DependencySpec>,
     #[serde(
         default,
         rename = "dev-dependencies",
@@ -39,9 +39,9 @@ pub(crate) struct Manifest {
         alias = "test-dependencies",
         alias = "test_dependencies"
     )]
-    pub(crate) dev_dependencies: BTreeMap<String, DependencySpec>,
+    dev_dependencies: BTreeMap<String, DependencySpec>,
     #[serde(default, rename = "build-dependencies", alias = "build_dependencies")]
-    pub(crate) build_dependencies: BTreeMap<String, DependencySpec>,
+    build_dependencies: BTreeMap<String, DependencySpec>,
     #[serde(
         default,
         rename = "annotation-processors",

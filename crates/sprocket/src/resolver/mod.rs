@@ -36,7 +36,7 @@ pub(crate) struct Resolution {
     pub(crate) poms: BTreeMap<String, EffectivePom>,
     pub(crate) relocations: BTreeMap<String, String>,
     pub(crate) members: BTreeMap<String, MemberRequirements>,
-    pub(crate) features: BTreeMap<String, MemberFeatures>,
+    features: BTreeMap<String, MemberFeatures>,
 }
 
 impl Resolution {

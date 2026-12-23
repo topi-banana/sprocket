@@ -612,7 +612,12 @@ impl<'a> Parser<'a> {
         if self.kind_at_raw(after_type) != Some(SyntaxKind::Ident) {
             return false;
         }
-        let after_name = self.sig_after(after_type);
+        let mut after_name = self.sig_after(after_type);
+        while self.kind_at_raw(after_name) == Some(SyntaxKind::LBracket)
+            && self.kind_after(after_name) == Some(SyntaxKind::RBracket)
+        {
+            after_name = self.sig_after(self.sig_after(after_name));
+        }
         matches!(
             self.kind_at_raw(after_name),
             Some(
@@ -658,6 +663,16 @@ impl<'a> Parser<'a> {
         }
     }
 
+    fn looks_like_class_literal(&self) -> bool {
+        let Some(after_type) = self.scan_type_end(self.pos) else {
+            return false;
+        };
+        if self.kind_at_raw(after_type) != Some(SyntaxKind::Dot) {
+            return false;
+        }
+        self.kind_after(after_type) == Some(SyntaxKind::KwClass)
+    }
+
     fn looks_like_cast(&self) -> bool {
         let Some(lparen) = self.sig_index(0) else {
             return false;
@@ -680,9 +695,16 @@ impl<'a> Parser<'a> {
                     | SyntaxKind::KwBoolean
             )
         );
-        let Some(after_type) = self.scan_type_end(inside) else {
+        let Some(mut after_type) = self.scan_type_end(inside) else {
             return false;
         };
+        while self.kind_at_raw(after_type) == Some(SyntaxKind::Amp) {
+            let next = self.sig_after(after_type);
+            let Some(next_end) = self.scan_type_end(next) else {
+                return false;
+            };
+            after_type = next_end;
+        }
         if self.kind_at_raw(after_type) != Some(SyntaxKind::RParen) {
             return false;
         }
@@ -750,6 +772,15 @@ impl<'a> Parser<'a> {
     // ------------------------------------------------------------------
 
     fn parse_compilation_unit(&mut self) {
+        // Package annotations appear before the package declaration.
+        while self.at(SyntaxKind::At) {
+            let idx = self.skip_modifiers_from(self.pos);
+            if self.kind_at_raw(idx) == Some(SyntaxKind::KwPackage) {
+                self.parse_annotation();
+            } else {
+                break;
+            }
+        }
         if self.at(SyntaxKind::KwPackage) {
             self.parse_package_decl();
         }
@@ -856,6 +887,12 @@ impl<'a> Parser<'a> {
                         p.node(SyntaxKind::AnnotationValueList, |p| {
                             loop {
                                 p.node(SyntaxKind::AnnotationValue, |p| {
+                                    if p.at(SyntaxKind::Ident)
+                                        && p.nth_sig_kind(1) == Some(SyntaxKind::Eq)
+                                    {
+                                        p.bump();
+                                        p.bump();
+                                    }
                                     if p.at(SyntaxKind::At) {
                                         p.parse_annotation();
                                     } else if p.at(SyntaxKind::LBrace) {
@@ -920,6 +957,10 @@ impl<'a> Parser<'a> {
                 p.node(SyntaxKind::ExtendsClause, |p| {
                     p.bump();
                     p.parse_type_ref();
+                    while p.at(SyntaxKind::Comma) {
+                        p.bump();
+                        p.parse_type_ref();
+                    }
                 });
             }
             if p.at(SyntaxKind::KwPermits) {
@@ -1068,6 +1109,14 @@ impl<'a> Parser<'a> {
             if p.at(SyntaxKind::KwThrows) {
                 p.parse_throws_clause();
             }
+            if p.at(SyntaxKind::KwDefault) {
+                p.bump();
+                if p.at(SyntaxKind::At) {
+                    p.parse_annotation();
+                } else {
+                    p.parse_expr();
+                }
+            }
             if p.at(SyntaxKind::LBrace) {
                 p.parse_block();
             } else {
@@ -1105,6 +1154,7 @@ impl<'a> Parser<'a> {
             loop {
                 p.node(SyntaxKind::VarDeclarator, |p| {
                     p.expect_ident();
+                    p.parse_trailing_array_dims();
                     if p.at(SyntaxKind::Eq) {
                         p.bump();
                         p.parse_expr();
@@ -1117,6 +1167,24 @@ impl<'a> Parser<'a> {
                 }
             }
         });
+    }
+
+    fn parse_trailing_array_dims(&mut self) {
+        loop {
+            while self.at(SyntaxKind::At) {
+                let next = self.nth_sig_kind(1);
+                if next == Some(SyntaxKind::KwInterface) {
+                    return;
+                }
+                self.parse_annotation();
+            }
+            if self.at(SyntaxKind::LBracket) && self.nth_sig_kind(1) == Some(SyntaxKind::RBracket) {
+                self.bump();
+                self.bump();
+            } else {
+                break;
+            }
+        }
     }
 
     fn parse_param_list(&mut self) {
@@ -1144,10 +1212,26 @@ impl<'a> Parser<'a> {
         self.node(SyntaxKind::Param, |p| {
             p.parse_modifiers();
             p.parse_type_ref();
+            while p.at(SyntaxKind::At) {
+                let next = p.nth_sig_kind(1);
+                if next == Some(SyntaxKind::KwInterface) {
+                    break;
+                }
+                p.parse_annotation();
+            }
             if p.at(SyntaxKind::Ellipsis) {
                 p.bump();
             }
-            p.expect_ident();
+            if p.at(SyntaxKind::KwThis) {
+                p.bump();
+                if p.at(SyntaxKind::Dot) {
+                    p.bump();
+                    p.expect_ident();
+                }
+            } else {
+                p.expect_ident();
+                p.parse_trailing_array_dims();
+            }
         });
     }
 
@@ -1178,10 +1262,21 @@ impl<'a> Parser<'a> {
             }
             loop {
                 p.node(SyntaxKind::TypeParam, |p| {
+                    while p.at(SyntaxKind::At) {
+                        let next = p.nth_sig_kind(1);
+                        if next == Some(SyntaxKind::KwInterface) {
+                            break;
+                        }
+                        p.parse_annotation();
+                    }
                     p.expect_ident();
                     if p.at(SyntaxKind::KwExtends) {
                         p.bump();
-                        p.parse_type_list();
+                        p.parse_type_ref();
+                        while p.at(SyntaxKind::Amp) {
+                            p.bump();
+                            p.parse_type_ref();
+                        }
                     }
                 });
                 if p.at(SyntaxKind::Comma) {
@@ -1211,6 +1306,12 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_type_ref_inner(&mut self, allow_arrays: bool) {
+        while self.at(SyntaxKind::At) {
+            if self.nth_sig_kind(1) == Some(SyntaxKind::KwInterface) {
+                break;
+            }
+            self.parse_annotation();
+        }
         match self.peek_kind() {
             Some(
                 SyntaxKind::KwByte
@@ -1237,6 +1338,11 @@ impl<'a> Parser<'a> {
         }
         if allow_arrays {
             loop {
+                while self.at(SyntaxKind::At)
+                    && self.nth_sig_kind(1) != Some(SyntaxKind::KwInterface)
+                {
+                    self.parse_annotation();
+                }
                 if self.at(SyntaxKind::LBracket)
                     && self.nth_sig_kind(1) == Some(SyntaxKind::RBracket)
                 {
@@ -1349,6 +1455,7 @@ impl<'a> Parser<'a> {
             Some(SyntaxKind::KwSynchronized) => self.parse_synchronized_stmt(),
             Some(SyntaxKind::KwAssert) => self.parse_assert_stmt(),
             Some(SyntaxKind::KwYield) => self.parse_yield_stmt(),
+            _ if self.type_decl_kind_ahead().is_some() => self.parse_type_decl(),
             Some(SyntaxKind::Ident) if self.nth_sig_kind(1) == Some(SyntaxKind::Colon) => {
                 self.node(SyntaxKind::LabeledStmt, |p| {
                     p.bump();
@@ -1548,6 +1655,10 @@ impl<'a> Parser<'a> {
                     p.expect(SyntaxKind::LParen);
                     p.parse_modifiers();
                     p.parse_type_list();
+                    while p.at(SyntaxKind::Pipe) {
+                        p.bump();
+                        p.parse_type_ref();
+                    }
                     p.expect_ident();
                     p.expect(SyntaxKind::RParen);
                     p.parse_block();
@@ -1799,6 +1910,10 @@ impl<'a> Parser<'a> {
             self.start_node(SyntaxKind::CastExpr);
             self.bump();
             self.parse_type_ref();
+            while self.at(SyntaxKind::Amp) {
+                self.bump();
+                self.parse_type_ref();
+            }
             self.expect(SyntaxKind::RParen);
             self.start_node(SyntaxKind::Expr);
             self.parse_unary_concrete();
@@ -1849,14 +1964,33 @@ impl<'a> Parser<'a> {
                 Some(SyntaxKind::Dot) => {
                     let children = self.take_children_from(start);
                     let receiver = self.make_node(SyntaxKind::Expr, children);
+                    if self.nth_sig_kind(1) == Some(SyntaxKind::KwNew) {
+                        self.start_node_with_children(
+                            SyntaxKind::NewExpr,
+                            vec![SyntaxElement::Node(receiver)],
+                        );
+                        self.bump();
+                        self.bump();
+                        self.parse_base_type_ref();
+                        self.parse_arg_list();
+                        if self.at(SyntaxKind::LBrace) {
+                            self.parse_class_body();
+                        }
+                        self.finish_node();
+                        continue;
+                    }
                     self.start_node_with_children(
                         SyntaxKind::FieldAccessExpr,
                         vec![SyntaxElement::Node(receiver)],
                     );
                     self.bump();
-                    if self.at(SyntaxKind::KwClass) {
-                        // Consume `.class` as a class literal suffix; represented
-                        // as a field access over the keyword to stay lossless.
+                    if self.at(SyntaxKind::Lt) {
+                        self.parse_type_args();
+                    }
+                    if self.at(SyntaxKind::KwClass)
+                        || self.at(SyntaxKind::KwThis)
+                        || self.at(SyntaxKind::KwSuper)
+                    {
                         self.node(SyntaxKind::NameExpr, |p| {
                             p.bump();
                         });
@@ -1898,7 +2032,11 @@ impl<'a> Parser<'a> {
                     if self.at(SyntaxKind::Lt) {
                         self.parse_type_args();
                     }
-                    self.expect_ident();
+                    if self.at(SyntaxKind::KwNew) {
+                        self.bump();
+                    } else {
+                        self.expect_ident();
+                    }
                     self.finish_node();
                 }
                 _ => break,
@@ -1921,6 +2059,14 @@ impl<'a> Parser<'a> {
             self.error_bump("expected expression");
             return;
         };
+        if self.looks_like_class_literal() {
+            self.node(SyntaxKind::ClassLiteralExpr, |p| {
+                p.parse_type_ref();
+                p.expect(SyntaxKind::Dot);
+                p.expect(SyntaxKind::KwClass);
+            });
+            return;
+        }
         match kind {
             kind if kind.is_literal() => {
                 self.node(SyntaxKind::LiteralExpr, |p| p.parse_literal());
@@ -2029,6 +2175,8 @@ impl<'a> Parser<'a> {
                         p.node(SyntaxKind::ArrayInitElement, |p| {
                             if p.at(SyntaxKind::LBrace) {
                                 p.parse_array_init();
+                            } else if p.at(SyntaxKind::At) {
+                                p.parse_annotation();
                             } else {
                                 p.parse_expr();
                             }
@@ -2057,7 +2205,16 @@ impl<'a> Parser<'a> {
                     p.expect(SyntaxKind::LParen);
                     if !p.at(SyntaxKind::RParen) {
                         loop {
-                            p.parse_param();
+                            if p.at(SyntaxKind::Ident)
+                                && matches!(
+                                    p.nth_sig_kind(1),
+                                    Some(SyntaxKind::Comma | SyntaxKind::RParen)
+                                )
+                            {
+                                p.bump();
+                            } else {
+                                p.parse_param();
+                            }
                             if p.at(SyntaxKind::Comma) {
                                 p.bump();
                             } else {

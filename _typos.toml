@@ -1,2 +1,6 @@
 [files]
 extend-exclude = ["target", "vendor/openjdk"]
+
+[default.extend-identifiers]
+getMessager = "getMessager"
+Messager = "Messager"

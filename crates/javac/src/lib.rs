@@ -11,6 +11,8 @@ extern crate alloc;
 
 mod classfile;
 mod codegen;
+mod jdk_lookup;
+mod jdk_table;
 mod model;
 mod pool;
 mod program;
@@ -120,8 +122,9 @@ pub fn compile(sources: &[Source], options: &CompileOptions) -> CompileResult {
     let mut parsed = Vec::new();
     let mut diagnostics: Vec<CompileDiagnostic> = Vec::new();
     for source in sources {
-        let parse = parse(&source.text);
-        let line_map = LineMap::new(&source.text);
+        let decoded = decode_unicode_escapes(&source.text);
+        let parse = parse(&decoded);
+        let line_map = LineMap::new(&decoded);
         for error in parse.errors() {
             diagnostics.push(CompileDiagnostic {
                 file: source.name.clone(),
@@ -130,28 +133,39 @@ pub fn compile(sources: &[Source], options: &CompileOptions) -> CompileResult {
                 message: error.message.clone(),
             });
         }
-        parsed.push((source, parse, line_map));
+        parsed.push((source, decoded, parse, line_map));
     }
 
     // Collect all declared top-level class names across sources so that type
     // references resolve across compilation units.
     let mut declared = BTreeMap::new();
-    for (_, parse, _) in &parsed {
+    for (_, _, parse, _) in &parsed {
         let package = package_name(parse.root());
         collect_type_names(parse.root(), &package, &mut declared);
     }
 
     let mut all_classes = Vec::new();
-    for (source, parse, line_map) in &parsed {
+    for (source, decoded, parse, line_map) in &parsed {
         let root = parse.root();
         let package = package_name(root);
         let mut resolver = TypeResolver::new();
         resolver.package = package;
         resolver.declared = declared.clone();
         collect_imports(root, &mut resolver);
+        resolver.annotation_retention = model::collect_annotation_retentions(root, &resolver);
+        resolver.array_annotation_elements =
+            model::collect_array_annotation_elements(root, &resolver);
+        resolver.interface_types = model::collect_interface_types(root, &resolver);
+        resolver.repeatable_containers = model::collect_repeatable_containers(root, &resolver);
         let mut model_errors: Vec<ModelError> = Vec::new();
-        let classes =
-            extract_compilation_unit(root, &source.name, &resolver, line_map, &mut model_errors);
+        let classes = extract_compilation_unit(
+            root,
+            &source.name,
+            decoded,
+            &resolver,
+            line_map,
+            &mut model_errors,
+        );
         for error in model_errors {
             diagnostics.push(CompileDiagnostic {
                 file: error.file,
@@ -185,6 +199,56 @@ pub fn compile(sources: &[Source], options: &CompileOptions) -> CompileResult {
     }
 }
 
+fn decode_unicode_escapes(source: &str) -> String {
+    let chars: Vec<char> = source.chars().collect();
+    let mut out = String::with_capacity(source.len());
+    let mut index = 0;
+    while index < chars.len() {
+        if chars[index] == '\\' {
+            let mut run_end = index;
+            while run_end < chars.len() && chars[run_end] == '\\' {
+                run_end += 1;
+            }
+            let run = run_end - index;
+            let mut following = run_end;
+            let mut escaped = false;
+            if run % 2 == 1 && following < chars.len() && chars[following] == 'u' {
+                while following < chars.len() && chars[following] == 'u' {
+                    following += 1;
+                }
+                if following + 4 <= chars.len()
+                    && chars[following..following + 4]
+                        .iter()
+                        .all(|ch| ch.is_ascii_hexdigit())
+                {
+                    let hex: String = chars[following..following + 4].iter().collect();
+                    if let Ok(value) = u32::from_str_radix(&hex, 16)
+                        && let Some(decoded) = char::from_u32(value)
+                    {
+                        for _ in 0..run - 1 {
+                            out.push('\\');
+                        }
+                        out.push(decoded);
+                        index = following + 4;
+                        escaped = true;
+                    }
+                }
+            }
+            if escaped {
+                continue;
+            }
+            for _ in 0..run {
+                out.push('\\');
+            }
+            index = run_end;
+        } else {
+            out.push(chars[index]);
+            index += 1;
+        }
+    }
+    out
+}
+
 fn package_name(root: &SyntaxNode) -> String {
     root.child_node(SyntaxKind::PackageDecl)
         .and_then(|package| package.child_node(SyntaxKind::QualifiedName))
@@ -197,12 +261,23 @@ fn collect_imports(root: &SyntaxNode, resolver: &mut TypeResolver) {
             continue;
         };
         let text = non_trivia_text(&path);
+        let is_static = import.child_token(SyntaxKind::KwStatic).is_some();
+        if is_static {
+            if let Some(prefix) = text.strip_suffix(".*") {
+                resolver
+                    .static_wildcard_imports
+                    .push(prefix.replace('.', "/"));
+            } else if let Some((owner, simple)) = text.rsplit_once('.') {
+                resolver
+                    .static_imports
+                    .insert(simple.to_string(), owner.replace('.', "/"));
+            }
+            continue;
+        }
         if let Some(prefix) = text.strip_suffix(".*") {
             resolver.wildcard_imports.push(prefix.to_string());
         } else if let Some((_, simple)) = text.rsplit_once('.') {
             resolver.imports.insert(simple.to_string(), text.clone());
-        } else if import.child_token(SyntaxKind::KwStatic).is_some() {
-            // static imports are not supported for symbols; keep silent.
         } else {
             resolver.imports.insert(text.clone(), text);
         }

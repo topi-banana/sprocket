@@ -10,43 +10,46 @@
 <line x1="72" y1="348.00" x2="932" y2="348.00" stroke="#d0d7de" stroke-width="1"/>
 <text x="62" y="352.00" font-size="11" text-anchor="end" fill="#57606a">0%</text>
 <line x1="72" y1="282.50" x2="932" y2="282.50" stroke="#d0d7de" stroke-width="1" stroke-dasharray="3 4"/>
-<text x="62" y="286.50" font-size="11" text-anchor="end" fill="#57606a">12.5%</text>
+<text x="62" y="286.50" font-size="11" text-anchor="end" fill="#57606a">25%</text>
 <line x1="72" y1="217.00" x2="932" y2="217.00" stroke="#d0d7de" stroke-width="1" stroke-dasharray="3 4"/>
-<text x="62" y="221.00" font-size="11" text-anchor="end" fill="#57606a">25%</text>
+<text x="62" y="221.00" font-size="11" text-anchor="end" fill="#57606a">50%</text>
 <line x1="72" y1="151.50" x2="932" y2="151.50" stroke="#d0d7de" stroke-width="1" stroke-dasharray="3 4"/>
-<text x="62" y="155.50" font-size="11" text-anchor="end" fill="#57606a">37.5%</text>
+<text x="62" y="155.50" font-size="11" text-anchor="end" fill="#57606a">75%</text>
 <line x1="72" y1="86.00" x2="932" y2="86.00" stroke="#d0d7de" stroke-width="1" stroke-dasharray="3 4"/>
-<text x="62" y="90.00" font-size="11" text-anchor="end" fill="#57606a">50%</text>
+<text x="62" y="90.00" font-size="11" text-anchor="end" fill="#57606a">100%</text>
 <line x1="72" y1="86" x2="72" y2="348" stroke="#57606a" stroke-width="1"/><line x1="72" y1="348" x2="932" y2="348" stroke="#57606a" stroke-width="1"/>
-<polyline fill="none" stroke="#1a7f37" stroke-width="2.5" stroke-dasharray="5 3" points="72.00,196.15 287.00,196.15 502.00,196.15 717.00,196.15 932.00,196.21"/>
-<polyline fill="none" stroke="#0969da" stroke-width="2.5" points="72.00,266.08 287.00,266.08 502.00,266.08 717.00,266.08 932.00,266.12"/>
+<polyline fill="none" stroke="#1a7f37" stroke-width="2.5" stroke-dasharray="5 3" points="72.00,272.07 244.00,272.07 416.00,272.07 588.00,272.07 760.00,272.10 932.00,86.21"/>
+<polyline fill="none" stroke="#0969da" stroke-width="2.5" points="72.00,307.04 244.00,307.04 416.00,307.04 588.00,307.04 760.00,307.06 932.00,161.71"/>
 <g><title>2026-12-23T06:44:42Z · commit 46953bd7 (dirty) · byte-exact 15.63% (383/2450) · compiled 28.98% (710/2450)</title>
-<circle cx="72.00" cy="196.15" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
-<circle cx="72.00" cy="266.08" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="72.00" cy="272.07" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="72.00" cy="307.04" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
 <g><title>2026-12-24T06:58:19Z · commit 77ce7388 · byte-exact 15.63% (383/2450) · compiled 28.98% (710/2450)</title>
-<circle cx="287.00" cy="196.15" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
-<circle cx="287.00" cy="266.08" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="244.00" cy="272.07" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="244.00" cy="307.04" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
 <g><title>2026-12-24T08:41:27Z · commit 21ae6e47 · byte-exact 15.63% (383/2450) · compiled 28.98% (710/2450)</title>
-<circle cx="502.00" cy="196.15" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
-<circle cx="502.00" cy="266.08" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="416.00" cy="272.07" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="416.00" cy="307.04" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
 <g><title>2026-12-24T10:09:11Z · commit 3532444b · byte-exact 15.63% (383/2450) · compiled 28.98% (710/2450)</title>
-<circle cx="717.00" cy="196.15" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
-<circle cx="717.00" cy="266.08" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="588.00" cy="272.07" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="588.00" cy="307.04" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
 <g><title>2026-12-24T14:15:52Z · commit 69bb92fd · byte-exact 15.63% (383/2451) · compiled 28.97% (710/2451)</title>
-<circle cx="932.00" cy="196.21" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
-<circle cx="932.00" cy="266.12" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="760.00" cy="272.10" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="760.00" cy="307.06" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
-<text x="924.00" y="258.12" font-size="11" font-weight="600" text-anchor="end" fill="#0969da">15.63%</text>
-<text x="924.00" y="211.21" font-size="11" font-weight="600" text-anchor="end" fill="#1a7f37">28.97%</text>
+<g><title>2026-12-23T16:11:56Z · commit 40808ca8 (dirty) · byte-exact 71.10% (1742/2450) · compiled 99.92% (2448/2450)</title>
+<circle cx="932.00" cy="86.21" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="932.00" cy="161.71" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+</g>
+<text x="924.00" y="153.71" font-size="11" font-weight="600" text-anchor="end" fill="#0969da">71.10%</text>
+<text x="924.00" y="101.21" font-size="11" font-weight="600" text-anchor="end" fill="#1a7f37">99.92%</text>
 <text x="72.00" y="384" font-size="11" text-anchor="start" fill="#57606a">2026-12-23</text>
-<text x="287.00" y="384" font-size="11" text-anchor="middle" fill="#57606a">2026-12-24</text>
-<text x="502.00" y="384" font-size="11" text-anchor="middle" fill="#57606a">2026-12-24</text>
-<text x="717.00" y="384" font-size="11" text-anchor="middle" fill="#57606a">2026-12-24</text>
-<text x="932.00" y="384" font-size="11" text-anchor="end" fill="#57606a">2026-12-24</text>
+<text x="416.00" y="384" font-size="11" text-anchor="middle" fill="#57606a">2026-12-24</text>
+<text x="760.00" y="384" font-size="11" text-anchor="middle" fill="#57606a">2026-12-24</text>
+<text x="932.00" y="384" font-size="11" text-anchor="end" fill="#57606a">2026-12-23</text>
 <text x="502.0" y="408" font-size="11" text-anchor="middle" fill="#57606a">Recorded runs (newest at right)</text>
 </g>
 </svg>

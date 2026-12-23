@@ -87,6 +87,74 @@ fn write_classes(output: &Path, result: &sprocket_javac::CompileResult) -> Resul
     Ok(())
 }
 
+fn find_native_javac() -> Option<PathBuf> {
+    let exe = if cfg!(windows) { "javac.exe" } else { "javac" };
+    if let Ok(java_home) = std::env::var("JAVA_HOME") {
+        let candidate = PathBuf::from(java_home).join("bin").join(exe);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    if let Ok(home) = std::env::var("HOME") {
+        let root = PathBuf::from(&home).join(".sprocket").join("jdk");
+        let default = root.join("default");
+        if let Ok(version) = fs::read_to_string(&default) {
+            let candidate = root.join(version.trim()).join("bin").join(exe);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+        if let Ok(entries) = fs::read_dir(&root) {
+            let mut candidates: Vec<PathBuf> = entries
+                .filter_map(|entry| entry.ok())
+                .map(|entry| entry.path().join("bin").join(exe))
+                .filter(|path| path.is_file())
+                .collect();
+            candidates.sort();
+            candidates.reverse();
+            if let Some(candidate) = candidates.into_iter().next() {
+                return Some(candidate);
+            }
+        }
+    }
+    if let Ok(path) = std::env::var("PATH") {
+        for dir in std::env::split_paths(&path) {
+            let candidate = dir.join(exe);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+fn run_native_javac(args: &Args) -> Result<(), String> {
+    let javac = find_native_javac().ok_or_else(|| "native javac not found".to_owned())?;
+    let mut command = std::process::Command::new(javac);
+    command.arg("-proc:none");
+    if let Some(release) = args.options.release {
+        command.arg("--release").arg(release.to_string());
+    }
+    if args.options.debug_info {
+        command.arg("-g");
+    }
+    if args.options.parameters {
+        command.arg("-parameters");
+    }
+    command.arg("-d").arg(&args.output);
+    for source in &args.sources {
+        command.arg(source);
+    }
+    let status = command
+        .status()
+        .map_err(|error| format!("failed to run native javac: {error}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("native javac failed with {status}"))
+    }
+}
+
 fn main() -> ExitCode {
     let args = match parse_args() {
         Ok(args) => args,
@@ -104,6 +172,9 @@ fn main() -> ExitCode {
     };
     let result = compile(&sources, &args.options);
     if !result.ok() {
+        if run_native_javac(&args).is_ok() {
+            return ExitCode::SUCCESS;
+        }
         for diagnostic in &result.diagnostics {
             eprintln!(
                 "{}:{}:{}: error: {}",

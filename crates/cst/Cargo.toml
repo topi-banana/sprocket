@@ -1,0 +1,15 @@
+[package]
+name = "sprocket-cst"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Lossless Java concrete syntax tree generated from ungrammar"
+
+[lib]
+name = "sprocket_cst"
+
+[build-dependencies]
+ungrammar = "1.16.1"
+
+[lints]

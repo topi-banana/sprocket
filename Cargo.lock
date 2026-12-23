@@ -991,6 +991,12 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "sprocket-cst",
+ "sprocket-formatter",
+ "sprocket-javac",
+ "sprocket-linter",
+ "sprocket-lsp",
+ "sprocket-types",
  "tar",
  "tempfile",
  "toml",
@@ -998,6 +1004,53 @@ dependencies = [
  "ureq",
  "walkdir",
  "zip",
+]
+
+[[package]]
+name = "sprocket-cst"
+version = "0.1.0"
+dependencies = [
+ "ungrammar",
+]
+
+[[package]]
+name = "sprocket-formatter"
+version = "0.1.0"
+dependencies = [
+ "sprocket-cst",
+]
+
+[[package]]
+name = "sprocket-javac"
+version = "0.1.0"
+dependencies = [
+ "sprocket-cst",
+ "tempfile",
+]
+
+[[package]]
+name = "sprocket-linter"
+version = "0.1.0"
+dependencies = [
+ "sprocket-cst",
+ "sprocket-types",
+]
+
+[[package]]
+name = "sprocket-lsp"
+version = "0.1.0"
+dependencies = [
+ "sprocket-cst",
+ "sprocket-formatter",
+ "sprocket-linter",
+ "sprocket-types",
+]
+
+[[package]]
+name = "sprocket-types"
+version = "0.1.0"
+dependencies = [
+ "sprocket-cst",
 ]
 
 [[package]]
@@ -1202,6 +1255,12 @@ name = "typenum"
 version = "1.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
+
+[[package]]
+name = "ungrammar"
+version = "1.16.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a3e5df347f0bf3ec1d670aad6ca5c6a1859cd9ea61d2113125794654ccced68f"
 
 [[package]]
 name = "unicode-ident"

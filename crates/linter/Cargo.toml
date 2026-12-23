@@ -1,0 +1,16 @@
+[package]
+name = "sprocket-linter"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Minimal Java linter over the Sprocket CST"
+
+[lib]
+name = "sprocket_linter"
+
+[dependencies]
+sprocket-cst = { path = "../cst" }
+sprocket-types = { path = "../types" }
+
+[lints]

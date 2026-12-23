@@ -81,6 +81,42 @@ lossless Java concrete syntax tree:
 
 The `javac` parity tests live in `crates/javac/tests/parity.rs` and invoke the
 JDK `javac` found via `SPROCKET_JAVAC`, `JAVA_HOME`, or `~/.sprocket/jdk/`.
+Byte-for-byte parity requires JDK 21 or newer; the tests use the installed
+JDK's class-file version and skip when `javac` is unavailable or too old.
+
+## OpenJDK javac compatibility
+
+For a broader measurement than the hand-picked parity tests,
+`scripts/javac_compat.py` compiles every `.java` file in the pinned OpenJDK
+`test/langtools/tools/javac` corpus with both OpenJDK `javac` and
+`sprocket-javac`, comparing the generated class files byte-for-byte.
+`.github/workflows/javac-compatibility.yml` runs the benchmark in CI and
+appends each result to `compat/history.jsonl`. The graph below is rendered
+from that history by the benchmark script.
+
+OpenJDK is tracked as the `vendor/openjdk` git submodule, so the tested
+revision is pinned by the repository's gitlink and listed in `.gitmodules`.
+`scripts/javac_compat.py fetch` materializes only the corpus directory as a
+shallow partial clone instead of checking out the entire JDK tree;
+`compat/config.json` selects the path inside the submodule.
+
+![sprocket-javac compatibility history](docs/javac-compatibility.svg)
+
+See [docs/javac-compatibility.md](docs/javac-compatibility.md) for the current
+compatibility rates, methodology, and latest run details. The full latest
+report is stored in `compat/latest.json`.
+
+To run the benchmark locally:
+
+```console
+$ python3 scripts/javac_compat.py fetch
+$ cargo build --release -p sprocket-javac --bin sprocket-javac
+$ python3 scripts/javac_compat.py benchmark \
+    --compiler target/release/sprocket-javac
+```
+
+`python3 scripts/javac_compat.py render` re-renders the graph and report from
+the saved history without re-running the benchmark.
 
 ## `Sprocket.toml`
 

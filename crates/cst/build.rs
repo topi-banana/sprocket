@@ -7,7 +7,10 @@ use ungrammar::{Grammar, Rule};
 
 fn main() {
     println!("cargo:rerun-if-changed=java.ungram");
-    let source = fs::read_to_string("java.ungram").expect("failed to read java.ungram");
+    let source = fs::read_to_string("java.ungram")
+        .expect("failed to read java.ungram")
+        .replace("\r\n", "\n")
+        .replace('\r', "\n");
     let grammar: Grammar = source.parse().expect("failed to parse java.ungram");
     let generated = generate(&grammar);
     let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR not set"));

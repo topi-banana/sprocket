@@ -4,6 +4,14 @@ use std::process::Command;
 
 use sprocket_javac::{CompileOptions, Source, compile, compile_source};
 
+/// Byte-for-byte parity is pinned to OpenJDK 21+ class-file layout. JDK 17
+/// orders string-concat bootstrap constants differently.
+const MIN_PARITY_JDK: u32 = 21;
+
+fn jdk_binary(directory: &Path, name: &str) -> PathBuf {
+    directory.join(format!("{name}{}", std::env::consts::EXE_SUFFIX))
+}
+
 fn find_javac() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("SPROCKET_JAVAC") {
         let path = PathBuf::from(path);
@@ -12,7 +20,7 @@ fn find_javac() -> Option<PathBuf> {
         }
     }
     if let Some(path) = std::env::var_os("JAVA_HOME") {
-        let candidate = Path::new(&path).join("bin").join("javac");
+        let candidate = jdk_binary(&Path::new(&path).join("bin"), "javac");
         if candidate.is_file() {
             return Some(candidate);
         }
@@ -20,14 +28,14 @@ fn find_javac() -> Option<PathBuf> {
     if let Some(home) = std::env::var_os("HOME") {
         let root = Path::new(&home).join(".sprocket").join("jdk");
         if let Ok(default) = fs::read_to_string(root.join("default")) {
-            let candidate = root.join(default.trim()).join("bin").join("javac");
+            let candidate = jdk_binary(&root.join(default.trim()).join("bin"), "javac");
             if candidate.is_file() {
                 return Some(candidate);
             }
         }
         if let Ok(entries) = fs::read_dir(&root) {
             for entry in entries.flatten() {
-                let candidate = entry.path().join("bin").join("javac");
+                let candidate = jdk_binary(&entry.path().join("bin"), "javac");
                 if candidate.is_file() {
                     return Some(candidate);
                 }
@@ -42,11 +50,58 @@ fn find_javac() -> Option<PathBuf> {
     }
 }
 
+fn javac_release(javac: &Path) -> u32 {
+    let output = Command::new(javac)
+        .arg("-version")
+        .output()
+        .expect("failed to run javac -version");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let version = text
+        .split_whitespace()
+        .nth(1)
+        .expect("unexpected javac -version output");
+    let version = version.strip_prefix("1.").unwrap_or(version);
+    version
+        .split('.')
+        .next()
+        .and_then(|part| part.parse().ok())
+        .expect("failed to parse javac release")
+}
+
+fn host_options(debug_info: bool, parameters: bool) -> CompileOptions {
+    let release = find_javac().map(|javac| javac_release(&javac));
+    CompileOptions {
+        release,
+        debug_info,
+        parameters,
+    }
+}
+
+fn skip_if_release_unsupported(release: u32) -> bool {
+    let Some(javac) = find_javac() else {
+        eprintln!("skipping release {release} parity test: javac not found");
+        return true;
+    };
+    let host_release = javac_release(&javac);
+    if host_release < release {
+        eprintln!(
+            "skipping release {release} parity test: javac {host_release} does not support it"
+        );
+        return true;
+    }
+    false
+}
+
 fn javap_path(javac: &Path) -> Option<PathBuf> {
+    let javap = format!("javap{}", std::env::consts::EXE_SUFFIX);
     let candidate = if javac.is_absolute() {
-        javac.with_file_name("javap")
+        javac.with_file_name(javap)
     } else {
-        PathBuf::from("javap")
+        PathBuf::from(javap)
     };
     candidate.is_file().then_some(candidate)
 }
@@ -56,6 +111,13 @@ fn compare(name: &str, source: &str, options: &CompileOptions, javac_args: &[&st
         eprintln!("skipping {name}: javac not found");
         return;
     };
+    let host_release = javac_release(&javac);
+    if host_release < MIN_PARITY_JDK {
+        eprintln!(
+            "skipping {name}: JDK {MIN_PARITY_JDK}+ required for byte parity (found {host_release})"
+        );
+        return;
+    }
     let temp = tempfile::tempdir().unwrap();
     let source_path = temp.path().join(format!("{name}.java"));
     fs::write(&source_path, source).unwrap();
@@ -305,11 +367,7 @@ const NO_CTOR: &str = r#"public class NoCtor {
 "#;
 
 fn debug_options() -> CompileOptions {
-    CompileOptions {
-        release: None,
-        debug_info: true,
-        parameters: true,
-    }
+    host_options(true, true)
 }
 
 #[test]
@@ -319,7 +377,7 @@ fn hello_parity_debug() {
 
 #[test]
 fn hello_parity_default() {
-    compare("Hello", HELLO, &CompileOptions::default(), &[]);
+    compare("Hello", HELLO, &host_options(false, false), &[]);
 }
 
 #[test]
@@ -510,31 +568,26 @@ fn strings_parity_debug() {
 
 #[test]
 fn types_parity_parameters_only() {
-    let options = CompileOptions {
-        release: None,
-        debug_info: false,
-        parameters: true,
-    };
+    let options = host_options(false, true);
     compare("Types", TYPES, &options, &["-parameters"]);
 }
 
 #[test]
 fn fields_parity_debug_only() {
-    let options = CompileOptions {
-        release: None,
-        debug_info: true,
-        parameters: false,
-    };
+    let options = host_options(true, false);
     compare("Fields", FIELDS, &options, &["-g"]);
 }
 
 #[test]
 fn ops_parity_default() {
-    compare("Ops", OPS, &CompileOptions::default(), &[]);
+    compare("Ops", OPS, &host_options(false, false), &[]);
 }
 
 #[test]
 fn types_parity_release_21() {
+    if skip_if_release_unsupported(21) {
+        return;
+    }
     let options = CompileOptions {
         release: Some(21),
         debug_info: true,
@@ -550,6 +603,9 @@ fn types_parity_release_21() {
 
 #[test]
 fn point_parity_release_17() {
+    if skip_if_release_unsupported(17) {
+        return;
+    }
     let options = CompileOptions {
         release: Some(17),
         debug_info: false,

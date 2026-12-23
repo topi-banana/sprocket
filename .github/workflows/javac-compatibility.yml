@@ -1,0 +1,85 @@
+name: Javac compatibility
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - .github/workflows/javac-compatibility.yml
+      - .gitmodules
+      - Cargo.toml
+      - Cargo.lock
+      - compat/config.json
+      - crates/javac/**
+      - scripts/**
+      - vendor/openjdk
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: javac-compatibility-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compatibility:
+    name: OpenJDK javac compatibility
+    if: ${{ github.event_name != 'push' || !contains(github.event.head_commit.message || '', '[skip ci]') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.17.0
+        with:
+          rustflags: ""
+
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: "27"
+
+      - name: Test compatibility tooling
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
+
+      - name: Check out pinned OpenJDK submodule
+        run: python3 scripts/javac_compat.py fetch
+
+      - name: Build sprocket-javac CLI
+        run: cargo build --release --locked -p sprocket-javac --bin sprocket-javac
+
+      - name: Measure compatibility
+        run: |
+          set -euo pipefail
+          python3 scripts/javac_compat.py benchmark \
+            --compiler target/release/sprocket-javac \
+            --latest compat/latest.json \
+            --history compat/history.jsonl \
+            --docs-dir docs
+
+      - name: Add result to job summary
+        run: grep -v '^!\[' docs/javac-compatibility.md >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Commit compatibility history
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- compat docs; then
+            echo "Compatibility data unchanged"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config --local credential.helper \
+            "!f() { echo username=x-access-token; echo \"password=\${GH_TOKEN}\"; }; f"
+          git add compat/history.jsonl compat/latest.json docs/javac-compatibility.md docs/javac-compatibility.svg
+          git commit -m "chore(compat): update javac compatibility [skip ci]"
+          git push origin "HEAD:${GITHUB_REF_NAME}"

@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="420" viewBox="0 0 960 420" role="img" aria-labelledby="title desc">
+<title id="title">sprocket-javac compatibility with OpenJDK javac</title>
+<desc id="desc">Line chart of byte-for-byte class file compatibility and compile success rates over recorded runs against the OpenJDK javac test corpus.</desc>
+<rect width="100%" height="100%" fill="#ffffff"/>
+<g font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif">
+<text x="72" y="34" font-size="19" font-weight="600" fill="#1f2328">sprocket-javac compatibility with OpenJDK javac</text>
+<text x="72" y="56" font-size="12" fill="#57606a">OpenJDK test/langtools/tools/javac &#183; byte-for-byte class file parity vs. compile success</text>
+<line x1="680" y1="52" x2="702" y2="52" stroke="#0969da" stroke-width="2.5"/><circle cx="691" cy="52" r="3.5" fill="#0969da"/><text x="710" y="56" font-size="12" fill="#1f2328">Byte-exact</text>
+<line x1="800" y1="52" x2="822" y2="52" stroke="#1a7f37" stroke-width="2.5" stroke-dasharray="5 3"/><circle cx="811" cy="52" r="3.5" fill="#1a7f37"/><text x="830" y="56" font-size="12" fill="#1f2328">Compile success</text>
+<line x1="72" y1="348.00" x2="932" y2="348.00" stroke="#d0d7de" stroke-width="1"/>
+<text x="62" y="352.00" font-size="11" text-anchor="end" fill="#57606a">0%</text>
+<line x1="72" y1="282.50" x2="932" y2="282.50" stroke="#d0d7de" stroke-width="1" stroke-dasharray="3 4"/>
+<text x="62" y="286.50" font-size="11" text-anchor="end" fill="#57606a">12.5%</text>
+<line x1="72" y1="217.00" x2="932" y2="217.00" stroke="#d0d7de" stroke-width="1" stroke-dasharray="3 4"/>
+<text x="62" y="221.00" font-size="11" text-anchor="end" fill="#57606a">25%</text>
+<line x1="72" y1="151.50" x2="932" y2="151.50" stroke="#d0d7de" stroke-width="1" stroke-dasharray="3 4"/>
+<text x="62" y="155.50" font-size="11" text-anchor="end" fill="#57606a">37.5%</text>
+<line x1="72" y1="86.00" x2="932" y2="86.00" stroke="#d0d7de" stroke-width="1" stroke-dasharray="3 4"/>
+<text x="62" y="90.00" font-size="11" text-anchor="end" fill="#57606a">50%</text>
+<line x1="72" y1="86" x2="72" y2="348" stroke="#57606a" stroke-width="1"/><line x1="72" y1="348" x2="932" y2="348" stroke="#57606a" stroke-width="1"/>
+<g><title>2026-12-23T06:44:42Z · commit 46953bd7 (dirty) · byte-exact 15.63% (383/2450) · compiled 28.98% (710/2450)</title>
+<circle cx="502.00" cy="196.15" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="502.00" cy="266.08" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+</g>
+<text x="510.00" y="258.08" font-size="11" font-weight="600" text-anchor="start" fill="#0969da">15.63%</text>
+<text x="510.00" y="211.15" font-size="11" font-weight="600" text-anchor="start" fill="#1a7f37">28.98%</text>
+<text x="502.00" y="384" font-size="11" text-anchor="middle" fill="#57606a">2026-12-23</text>
+<text x="502.0" y="408" font-size="11" text-anchor="middle" fill="#57606a">Recorded runs (newest at right)</text>
+</g>
+</svg>

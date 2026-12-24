@@ -26,6 +26,12 @@ toml = "0.9"
 toml_edit = "0.25"
 ureq = { version = "2.12", features = ["tls", "gzip"] }
 walkdir = "2"
+sprocket-cst = { path = "../cst" }
+sprocket-types = { path = "../types" }
+sprocket-formatter = { path = "../formatter" }
+sprocket-linter = { path = "../linter" }
+sprocket-lsp = { path = "../lsp" }
+sprocket-javac = { path = "../javac" }
 zip = { version = "2.6", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]

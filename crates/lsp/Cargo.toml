@@ -1,0 +1,18 @@
+[package]
+name = "sprocket-lsp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Minimal no_std Language Server Protocol server for Java"
+
+[lib]
+name = "sprocket_lsp"
+
+[dependencies]
+sprocket-cst = { path = "../cst" }
+sprocket-formatter = { path = "../formatter" }
+sprocket-linter = { path = "../linter" }
+sprocket-types = { path = "../types" }
+
+[lints]

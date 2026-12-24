@@ -1,0 +1,15 @@
+[package]
+name = "sprocket-formatter"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Minimal Java formatter for the Sprocket CST"
+
+[lib]
+name = "sprocket_formatter"
+
+[dependencies]
+sprocket-cst = { path = "../cst" }
+
+[lints]

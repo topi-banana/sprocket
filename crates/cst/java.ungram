@@ -1,0 +1,375 @@
+// Java concrete syntax tree grammar in ungrammar format.
+// This file is the single source of truth for Java syntax node and token
+// kinds. It is parsed by build.rs using the `ungrammar` crate at build time;
+// all Sprocket crates share the resulting syntax tree from `sprocket-cst`.
+
+CompilationUnit = PackageDecl? ImportDecl* TypeDecl*
+
+PackageDecl = 'package' name:QualifiedName ';'
+
+ImportDecl = 'import' is_static:'static'? path:ImportPath ';'
+
+ImportPath = QualifiedName ('.' '*')?
+
+QualifiedName = 'ident' ('.' 'ident')*
+
+Modifier = Annotation
+         | 'public'
+         | 'protected'
+         | 'private'
+         | 'static'
+         | 'final'
+         | 'abstract'
+         | 'native'
+         | 'synchronized'
+         | 'transient'
+         | 'volatile'
+         | 'strictfp'
+         | 'default'
+         | 'sealed'
+
+Annotation = '@' name:QualifiedName args:AnnotationArgs?
+
+AnnotationArgs = '(' AnnotationValueList? ')'
+
+AnnotationValueList = AnnotationValue (',' AnnotationValue)*
+
+AnnotationValue = Expr | Annotation | ArrayInit
+
+TypeDecl = ClassDecl
+         | InterfaceDecl
+         | EnumDecl
+         | RecordDecl
+         | AnnotationTypeDecl
+
+ClassDecl = modifiers:Modifier*
+            'class'
+            name:'ident'
+            type_params:TypeParamList?
+            extends:ExtendsClause?
+            implements:ImplementsClause?
+            permits:PermitsClause?
+            body:ClassBody
+
+ExtendsClause = 'extends' ty:TypeRef
+
+ImplementsClause = 'implements' types:TypeList
+
+PermitsClause = 'permits' types:TypeList
+
+TypeList = TypeRef (',' TypeRef)*
+
+InterfaceDecl = modifiers:Modifier*
+                'interface'
+                name:'ident'
+                type_params:TypeParamList?
+                extends:ExtendsClause?
+                permits:PermitsClause?
+                body:ClassBody
+
+EnumDecl = modifiers:Modifier*
+           'enum'
+           name:'ident'
+           implements:ImplementsClause?
+           body:EnumBody
+
+EnumBody = '{' constants:EnumConstantList? ';'? members:Member* '}'
+
+EnumConstantList = EnumConstant (',' EnumConstant)* ','?
+
+EnumConstant = modifiers:Modifier* name:'ident' args:ArgList? body:ClassBody?
+
+RecordDecl = modifiers:Modifier*
+             'record'
+             name:'ident'
+             type_params:TypeParamList?
+             params:ParamList
+             implements:ImplementsClause?
+             body:ClassBody
+
+AnnotationTypeDecl = modifiers:Modifier* '@' 'interface' name:'ident' body:ClassBody
+
+ClassBody = '{' members:Member* '}'
+
+Member = FieldDecl
+       | MethodDecl
+       | ConstructorDecl
+       | InitializerBlock
+       | TypeDecl
+       | EmptyDecl
+
+EmptyDecl = ';'
+
+InitializerBlock = is_static:'static'? body:Block
+
+FieldDecl = modifiers:Modifier* ty:TypeRef declarators:VarDeclList ';'
+
+VarDeclList = VarDeclarator (',' VarDeclarator)*
+
+VarDeclarator = name:'ident' '=' init:Expr?
+
+MethodDecl = modifiers:Modifier*
+             type_params:TypeParamList?
+             return_type:TypeRef
+             name:'ident'
+             params:ParamList
+             throws:ThrowsClause?
+             body:Block?
+             ';'?
+
+ConstructorDecl = modifiers:Modifier*
+                  type_params:TypeParamList?
+                  name:'ident'
+                  params:ParamList
+                  throws:ThrowsClause?
+                  body:Block
+
+ParamList = '(' (Param (',' Param)*)? ')'
+
+Param = modifiers:Modifier* ty:TypeRef varargs:'...'? name:'ident'
+
+ThrowsClause = 'throws' types:TypeList
+
+TypeRef = PrimitiveType
+        | VoidType
+        | NamedType
+        | ArrayType
+
+PrimitiveType = 'byte'
+              | 'short'
+              | 'int'
+              | 'long'
+              | 'char'
+              | 'float'
+              | 'double'
+              | 'boolean'
+
+VoidType = 'void'
+
+NamedType = name:QualifiedName type_args:TypeArgs?
+
+ArrayType = element:TypeRef '[' ']'
+
+TypeArgs = '<' TypeArgList? '>'
+
+TypeArgList = TypeArg (',' TypeArg)*
+
+TypeArg = TypeRef | WildcardType
+
+WildcardType = '?' ('extends' | 'super')? TypeRef?
+
+TypeParamList = '<' TypeParam (',' TypeParam)* '>'
+
+TypeParam = name:'ident' ('extends' bounds:TypeList)?
+
+Block = '{' statements:Statement* '}'
+
+Statement = Block
+          | LocalVarDeclStmt
+          | ExprStmt
+          | IfStmt
+          | WhileStmt
+          | DoWhileStmt
+          | ForStmt
+          | EnhancedForStmt
+          | ReturnStmt
+          | BreakStmt
+          | ContinueStmt
+          | ThrowStmt
+          | TryStmt
+          | SwitchStmt
+          | SynchronizedStmt
+          | AssertStmt
+          | EmptyStmt
+          | YieldStmt
+          | LabeledStmt
+
+LocalVarDeclStmt = modifiers:Modifier* ty:TypeRef declarators:VarDeclList ';'
+
+LocalVarDeclNoSemi = modifiers:Modifier* ty:TypeRef declarators:VarDeclList
+
+ExprStmt = expr:Expr ';'
+
+ExprList = Expr (',' Expr)*
+
+IfStmt = 'if' '(' cond:Expr ')' then_branch:Statement else_branch:ElseClause?
+
+ElseClause = 'else' Statement
+
+WhileStmt = 'while' '(' cond:Expr ')' body:Statement
+
+DoWhileStmt = 'do' body:Statement 'while' '(' cond:Expr ')' ';'
+
+ForStmt = 'for' '(' init:ForInit? ';' cond:Expr? ';' update:ExprList? ')' body:Statement
+
+ForInit = LocalVarDeclNoSemi | ExprList
+
+EnhancedForStmt = 'for' '(' modifiers:Modifier* ty:TypeRef name:'ident' ':' iterable:Expr ')' body:Statement
+
+ReturnStmt = 'return' value:Expr? ';'
+
+BreakStmt = 'break' label:'ident'? ';'
+
+ContinueStmt = 'continue' label:'ident'? ';'
+
+ThrowStmt = 'throw' value:Expr ';'
+
+TryStmt = 'try' resources:ResourceList? body:Block catches:CatchClause* finally:FinallyClause?
+
+ResourceList = '(' Resource (';' Resource)* ';'? ')'
+
+Resource = LocalVarDeclNoSemi | Expr
+
+CatchClause = 'catch' '(' modifiers:Modifier* types:TypeList name:'ident' ')' body:Block
+
+FinallyClause = 'finally' Block
+
+SwitchStmt = 'switch' '(' selector:Expr ')' '{' cases:SwitchCase* '}'
+
+SwitchCase = label:SwitchLabel statements:Statement*
+
+SwitchLabel = 'case' patterns:ExprList (';' | ':' | '->')
+            | 'default' (';' | ':' | '->')
+
+SynchronizedStmt = 'synchronized' '(' expr:Expr ')' body:Block
+
+AssertStmt = 'assert' cond:Expr (':' message:Expr)? ';'
+
+EmptyStmt = ';'
+
+YieldStmt = 'yield' value:Expr ';'
+
+LabeledStmt = label:'ident' ':' body:Statement
+
+Expr = AssignmentExpr
+     | TernaryExpr
+     | BinaryExpr
+     | InstanceofExpr
+     | UnaryExpr
+     | PostfixExpr
+     | CallExpr
+     | FieldAccessExpr
+     | ArrayAccessExpr
+     | NewExpr
+     | NewArrayExpr
+     | CastExpr
+     | LiteralExpr
+     | NameExpr
+     | ParenExpr
+     | ThisExpr
+     | SuperExpr
+     | MethodRefExpr
+     | LambdaExpr
+     | ClassLiteralExpr
+     | SwitchExpr
+     | ArrayInit
+
+AssignmentExpr = lhs:Expr op:AssignOp rhs:Expr
+
+AssignOp = '='
+         | '+='
+         | '-='
+         | '*='
+         | '/='
+         | '%='
+         | '&='
+         | '|='
+         | '^='
+         | '<<='
+         | '>>='
+         | '>>>='
+
+TernaryExpr = cond:Expr '?' then_expr:Expr ':' else_expr:Expr
+
+BinaryExpr = lhs:Expr op:BinaryOp rhs:Expr
+
+BinaryOp = '||'
+         | '&&'
+         | '|'
+         | '^'
+         | '&'
+         | '=='
+         | '!='
+         | '<'
+         | '>'
+         | '<='
+         | '>='
+         | '<<'
+         | '>>'
+         | '>>>'
+         | '+'
+         | '-'
+         | '*'
+         | '/'
+         | '%'
+
+InstanceofExpr = value:Expr 'instanceof' ty:TypeRef
+
+UnaryExpr = op:UnaryOp operand:Expr
+
+UnaryOp = '++'
+        | '--'
+        | '+'
+        | '-'
+        | '!'
+        | '~'
+
+PostfixExpr = operand:Expr op:PostfixOp
+
+PostfixOp = '++' | '--'
+
+CallExpr = callee:Expr args:ArgList
+
+ArgList = '(' (Expr (',' Expr)*)? ')'
+
+FieldAccessExpr = receiver:Expr '.' member:'ident'
+
+ArrayAccessExpr = array:Expr '[' index:Expr ']'
+
+NewExpr = 'new' ty:TypeRef args:ArgList body:ClassBody?
+
+NewArrayExpr = 'new' element:TypeRef dims:ArrayDim* init:ArrayInit?
+
+ArrayDim = '[' size:Expr? ']'
+
+ArrayInit = '{' elements:ArrayInitList? '}'
+
+ArrayInitList = ArrayInitElement (',' ArrayInitElement)* ','?
+
+ArrayInitElement = Expr | ArrayInit
+
+CastExpr = '(' ty:TypeRef ')' expr:Expr
+
+LiteralExpr = literal:Literal
+
+Literal = 'null'
+        | 'true'
+        | 'false'
+        | 'int_literal'
+        | 'long_literal'
+        | 'float_literal'
+        | 'double_literal'
+        | 'char_literal'
+        | 'string_literal'
+
+NameExpr = name:'ident'
+
+ParenExpr = '(' expr:Expr ')'
+
+ThisExpr = 'this'
+
+SuperExpr = 'super'
+
+MethodRefExpr = receiver:Expr '::' type_args:TypeArgs? member:'ident'
+
+LambdaExpr = params:LambdaParams '->' body:LambdaBody
+
+LambdaParams = 'ident' | '(' (Param (',' Param)*)? ')'
+
+LambdaBody = Block | Expr
+
+ClassLiteralExpr = ty:TypeRef '.' 'class'
+
+SwitchExpr = 'switch' '(' selector:Expr ')' '{' cases:SwitchExprCase* '}'
+
+SwitchExprCase = label:SwitchLabel body:Expr ';'?

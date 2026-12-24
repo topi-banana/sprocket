@@ -5,8 +5,8 @@ use clap::{Parser, Subcommand};
 use crate::ui::ColorChoice;
 
 use super::args::{
-    AddArgs, BuildArgs, CheckArgs, InitArgs, JdkArgs, MetadataArgs, NewArgs, OutdatedArgs, RunArgs,
-    TestArgs, UpdateArgs,
+    AddArgs, BuildArgs, CheckArgs, FmtArgs, InitArgs, JdkArgs, LintArgs, LspArgs, MetadataArgs,
+    NewArgs, OutdatedArgs, RunArgs, TestArgs, TypecheckArgs, UpdateArgs,
 };
 
 #[allow(clippy::struct_excessive_bools)]
@@ -67,6 +67,14 @@ pub(super) enum Commands {
     Build(BuildArgs),
     /// Analyze the current package and report errors, but don't build the jar
     Check(CheckArgs),
+    /// Type-check Java sources with the built-in type inference engine
+    Typecheck(TypecheckArgs),
+    /// Format Java source files
+    Fmt(FmtArgs),
+    /// Lint Java source files
+    Lint(LintArgs),
+    /// Run the language server on stdin/stdout
+    Lsp(LspArgs),
     /// Build and execute tests
     Test(TestArgs),
     /// Run a binary of the current package

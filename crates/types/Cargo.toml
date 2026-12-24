@@ -1,0 +1,15 @@
+[package]
+name = "sprocket-types"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Minimal Java type inference over the Sprocket CST"
+
+[lib]
+name = "sprocket_types"
+
+[dependencies]
+sprocket-cst = { path = "../cst" }
+
+[lints]

@@ -1,6 +1,14 @@
 [workspace]
 resolver = "3"
-members = ["crates/sprocket"]
+members = [
+  "crates/sprocket",
+  "crates/cst",
+  "crates/types",
+  "crates/formatter",
+  "crates/linter",
+  "crates/lsp",
+  "crates/javac",
+]
 
 [workspace.package]
 version = "0.1.0"

@@ -226,3 +226,50 @@ pub(super) struct JdkVersionArgs {
     #[arg(value_name = "VERSION")]
     pub(super) jdk_version: String,
 }
+
+#[derive(Debug, Args)]
+pub(super) struct TypecheckArgs {
+    /// Files or directories to check (defaults to workspace sources)
+    pub(super) paths: Vec<PathBuf>,
+}
+
+#[derive(Debug, Args)]
+pub(super) struct FmtArgs {
+    /// Check formatting without writing files
+    #[arg(long)]
+    pub(super) check: bool,
+    /// Spaces per indentation level
+    #[arg(long, default_value_t = 4)]
+    pub(super) indent_width: usize,
+    /// Indent with tabs instead of spaces
+    #[arg(long)]
+    pub(super) tabs: bool,
+    /// Files or directories to format (defaults to workspace sources)
+    pub(super) paths: Vec<PathBuf>,
+}
+
+#[allow(clippy::struct_excessive_bools)]
+#[derive(Debug, Args)]
+pub(super) struct LintArgs {
+    /// Disable the unused-variable lint
+    #[arg(long)]
+    pub(super) no_unused_variables: bool,
+    /// Disable the empty-block lint
+    #[arg(long)]
+    pub(super) no_empty_block: bool,
+    /// Disable the naming lint
+    #[arg(long)]
+    pub(super) no_naming: bool,
+    /// Disable type error reporting
+    #[arg(long)]
+    pub(super) no_type_errors: bool,
+    /// Files or directories to lint (defaults to workspace sources)
+    pub(super) paths: Vec<PathBuf>,
+}
+
+#[derive(Debug, Args)]
+pub(super) struct LspArgs {
+    /// Use stdio transport (accepted for editor compatibility)
+    #[arg(long)]
+    stdio: bool,
+}

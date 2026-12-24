@@ -3,8 +3,9 @@
 Sprocket is a Cargo-style package manager and build tool for Java. Projects are
 described by a `Sprocket.toml` manifest and locked with a `Sprocket.lock` file,
 just like Cargo. Dependencies are resolved from Maven repositories (Maven
-Central by default), and compilation shells out to the native `javac` tool
-from the JDK.
+Central by default), and compilation uses the built-in `sprocket-javac`
+compiler for its supported subset, falling back to the native `javac` tool
+from the JDK for unsupported Java features.
 
 ```console
 $ sprocket new hello
@@ -25,6 +26,10 @@ Hello, world!
 | `sprocket add <group:artifact[@version]>` | Add Maven dependencies to `Sprocket.toml` |
 | `sprocket build [--release]` | Resolve dependencies and compile with `javac`, then package a jar |
 | `sprocket check [--release]` | Compile without packaging the jar |
+| `sprocket typecheck [PATHS...]` | Type-check Java sources with the built-in type inference engine |
+| `sprocket fmt [--check] [--indent-width N] [--tabs] [PATHS...]` | Format Java sources with the built-in formatter |
+| `sprocket lint [PATHS...]` | Lint Java sources and report type diagnostics |
+| `sprocket lsp [--stdio]` | Run the built-in language server on stdin/stdout |
 | `sprocket run [--release] [--bin <name>] [-- <args>]` | Build and run the main class with `java` |
 | `sprocket test [--release] [--no-run] [FILTER]` | Compile and run JUnit 4 / JUnit 5 tests |
 | `sprocket clean` | Remove `target/` |
@@ -46,6 +51,72 @@ and `--workspace` (alias `--all`). Build commands (`build`, `check`, `test`,
 `--frozen`.
 Downloads and dependency resolution display `indicatif` progress bars on a
 terminal. Status lines use Cargo's right-aligned layout and colors.
+
+## Built-in analysis and compiler crates
+
+The workspace includes six `no_std` (`alloc`-only) crates that share the same
+lossless Java concrete syntax tree:
+
+- `sprocket-cst` — lossless CST and typed AST wrappers generated at build time
+  from `crates/cst/java.ungram` using the `ungrammar` crate. The grammar file is
+  the single source of truth for syntax node and token kinds used by every
+  other crate.
+- `sprocket-types` — minimal Java type inference and type checking.
+- `sprocket-formatter` — minimal formatter with `indent_width` and `use_tabs`
+  configuration (`sprocket fmt --indent-width`, `--tabs`, `--check`).
+- `sprocket-linter` — minimal linter with `unused-variables`, `empty-block`,
+  `naming`, and type-error rules, individually configurable from `sprocket lint`
+  and `LinterConfig`.
+- `sprocket-lsp` — minimal JSON-RPC/LSP server with document synchronization,
+  publish diagnostics, formatting, hover, and keyword completion. Configuration
+  is `LspConfig { formatter, linter }`.
+- `sprocket-javac` — `no_std` Java compiler emitting JVM class files. For the
+  supported subset (classes, fields, constructors, methods, control flow,
+  arrays, inheritance, constants, arithmetic, strings, and basic calls), its
+  output is tested byte-for-byte against OpenJDK `javac`, including `-g`,
+  `-parameters`, and `--release` variants. `sprocket build`/`check` use this
+  crate first and fall back to the native JDK `javac` for constructs outside
+  the built-in subset (for example annotation processing, generics, lambdas,
+  enums, or try/catch).
+
+The `javac` parity tests live in `crates/javac/tests/parity.rs` and invoke the
+JDK `javac` found via `SPROCKET_JAVAC`, `JAVA_HOME`, or `~/.sprocket/jdk/`.
+Byte-for-byte parity requires JDK 21 or newer; the tests use the installed
+JDK's class-file version and skip when `javac` is unavailable or too old.
+
+## OpenJDK javac compatibility
+
+For a broader measurement than the hand-picked parity tests,
+`scripts/javac_compat.py` compiles every `.java` file in the pinned OpenJDK
+`test/langtools/tools/javac` corpus with both OpenJDK `javac` and
+`sprocket-javac`, comparing the generated class files byte-for-byte.
+`.github/workflows/javac-compatibility.yml` runs the benchmark in CI and
+appends each result to `compat/history.jsonl`. The graph below is rendered
+from that history by the benchmark script.
+
+OpenJDK is tracked as the `vendor/openjdk` git submodule, so the tested
+revision is pinned by the repository's gitlink and listed in `.gitmodules`.
+`scripts/javac_compat.py fetch` materializes only the corpus directory as a
+shallow partial clone instead of checking out the entire JDK tree;
+`compat/config.json` selects the path inside the submodule.
+
+![sprocket-javac compatibility history](docs/javac-compatibility.svg)
+
+See [docs/javac-compatibility.md](docs/javac-compatibility.md) for the current
+compatibility rates, methodology, and latest run details. The full latest
+report is stored in `compat/latest.json`.
+
+To run the benchmark locally:
+
+```console
+$ python3 scripts/javac_compat.py fetch
+$ cargo build --release -p sprocket-javac --bin sprocket-javac
+$ python3 scripts/javac_compat.py benchmark \
+    --compiler target/release/sprocket-javac
+```
+
+`python3 scripts/javac_compat.py render` re-renders the graph and report from
+the saved history without re-running the benchmark.
 
 ## `Sprocket.toml`
 
@@ -415,7 +486,7 @@ against the published SHA-256 checksum, and are unpacked to
 existing version, and `--offline` to avoid network access. Set
 `SPROCKET_JDK=<version>` to override the default for a single invocation.
 
-Sprocket invokes the native `javac` and `java` commands from the JDK. Tool
+Sprocket invokes the native `javac` (as fallback) and `java` commands from the JDK. Tool
 lookup order is:
 
 1. `SPROCKET_JAVAC` / `SPROCKET_JAVA` environment variables

@@ -25,6 +25,9 @@ pub(crate) struct JavacInvocation<'a> {
 }
 
 pub(crate) fn run_javac(project: &Project, ui: Ui, invocation: &JavacInvocation<'_>) -> Result<()> {
+    if invocation.processor_path.is_empty() && try_builtin_javac(project, ui, invocation)? {
+        return Ok(());
+    }
     let tool = jdk_tool("javac", "SPROCKET_JAVAC");
     let arg_file_dir = invocation
         .output_dir
@@ -91,4 +94,72 @@ pub(crate) fn run_javac(project: &Project, ui: Ui, invocation: &JavacInvocation<
         );
     }
     Ok(())
+}
+
+/// Try compiling with the built-in `sprocket-javac` crate. Returns `Ok(false)`
+/// when the source uses a construct outside the built-in compiler's supported
+/// subset so the caller can fall back to the native JDK compiler.
+fn try_builtin_javac(project: &Project, ui: Ui, invocation: &JavacInvocation<'_>) -> Result<bool> {
+    let mut debug_info = invocation.debug_info;
+    let mut parameters = false;
+    for arg in invocation.extra_args {
+        match arg.as_str() {
+            "-g" => debug_info = true,
+            "-g:none" => debug_info = false,
+            "-parameters" => parameters = true,
+            _ => {}
+        }
+    }
+    let release = invocation
+        .release
+        .and_then(|release| release.parse::<u32>().ok());
+    let options = sprocket_javac::CompileOptions {
+        release,
+        debug_info,
+        parameters,
+    };
+    let mut sources = Vec::with_capacity(invocation.source_files.len());
+    for source in invocation.source_files {
+        let text = std::fs::read_to_string(source)
+            .with_context(|| format!("failed to read Java source `{}`", source.display()))?;
+        sources.push(sprocket_javac::Source::new(
+            source.to_string_lossy().into_owned(),
+            text,
+        ));
+    }
+    let result = sprocket_javac::compile(&sources, &options);
+    if !result.ok() || result.classes.is_empty() {
+        if ui.verbose > 1 {
+            for diagnostic in &result.diagnostics {
+                ui.verbose(&format!(
+                    "built-in javac: {}:{}:{}: {}",
+                    diagnostic.file, diagnostic.line, diagnostic.column, diagnostic.message
+                ));
+            }
+        }
+        return Ok(false);
+    }
+    let root = &project.root;
+    for class in &result.classes {
+        let path = invocation.output_dir.join(class.path());
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).with_context(|| {
+                format!("failed to create class directory `{}`", parent.display())
+            })?;
+        }
+        std::fs::write(&path, &class.bytes)
+            .with_context(|| format!("failed to write class file `{}`", path.display()))?;
+        if ui.verbose > 1 {
+            ui.verbose(&format!(
+                "built-in javac wrote {} ({} bytes)",
+                path.strip_prefix(root).unwrap_or(&path).display(),
+                class.bytes.len()
+            ));
+        }
+    }
+    ui.verbose(&format!(
+        "Compiled {} source file(s) with built-in javac",
+        invocation.source_files.len()
+    ));
+    Ok(true)
 }

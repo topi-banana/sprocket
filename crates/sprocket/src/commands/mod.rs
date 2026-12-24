@@ -4,15 +4,20 @@ mod args;
 mod clean;
 mod cli;
 mod create;
+mod fmt;
 mod jdk;
+mod lint;
+mod lsp_cmd;
 mod metadata;
 mod metadata_json;
 mod naming;
 mod outdated;
 mod run_cmd;
+mod source_files;
 mod support;
 mod tasks;
 mod test_cmd;
+mod typecheck;
 mod workspace_reg;
 
 use std::path::Path;
@@ -76,6 +81,22 @@ fn execute(cli: Cli, ui: Ui, offline: bool, locked: bool) -> Result<i32> {
         }
         Commands::Check(args) => {
             tasks::check(context, &args)?;
+            Ok(0)
+        }
+        Commands::Typecheck(args) => {
+            typecheck::run(context, &args)?;
+            Ok(0)
+        }
+        Commands::Fmt(args) => {
+            fmt::run(context, &args)?;
+            Ok(0)
+        }
+        Commands::Lint(args) => {
+            lint::run(context, &args)?;
+            Ok(0)
+        }
+        Commands::Lsp(args) => {
+            lsp_cmd::run(context, &args)?;
             Ok(0)
         }
         Commands::Test(args) => {

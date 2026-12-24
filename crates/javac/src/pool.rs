@@ -259,10 +259,12 @@ impl ConstantPool {
         index
     }
 
+    #[allow(dead_code)]
     pub(crate) fn existing_class_index(&self, name: &str) -> Option<u16> {
         self.class_map.get(name).copied()
     }
 
+    #[allow(dead_code)]
     pub(crate) fn class_names(&self) -> Vec<&str> {
         self.class_map.keys().map(String::as_str).collect()
     }
@@ -279,6 +281,7 @@ impl ConstantPool {
         }
     }
 
+    #[allow(dead_code)]
     pub(crate) fn class_names_in_order(&self) -> Vec<String> {
         let mut names = Vec::new();
         for entry in &self.entries {

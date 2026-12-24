@@ -4,6 +4,7 @@ use alloc::vec::Vec;
 pub(crate) use crate::jdk_table::MethodSig;
 use crate::jdk_table::{CLASSES, ClassInfo, FIELDS, FieldSig, METHODS};
 
+#[allow(dead_code)]
 pub(crate) fn find_method_exact(
     owner: &str,
     name: &str,
@@ -108,10 +109,7 @@ pub(crate) fn is_interface(internal: &str) -> bool {
     class_info(internal).is_some_and(|entry| entry.is_interface)
 }
 
-pub(crate) fn find_field_in_hierarchy(
-    owner: &str,
-    name: &str,
-) -> Option<&'static FieldSig> {
+pub(crate) fn find_field_in_hierarchy(owner: &str, name: &str) -> Option<&'static FieldSig> {
     let mut visited = Vec::new();
     let mut stack = Vec::new();
     stack.push(owner.to_string());
@@ -135,6 +133,7 @@ pub(crate) fn find_field_in_hierarchy(
     None
 }
 
+#[allow(dead_code)]
 pub(crate) fn class_supertypes(owner: &str) -> Vec<&'static str> {
     let mut result = Vec::new();
     let mut visited: Vec<&'static str> = Vec::new();
@@ -159,6 +158,7 @@ pub(crate) fn class_supertypes(owner: &str) -> Vec<&'static str> {
     result
 }
 
+#[allow(dead_code)]
 pub(crate) fn is_subtype_name(sub: &str, sup: &str) -> bool {
     if sub == sup {
         return true;

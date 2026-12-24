@@ -778,6 +778,7 @@ pub(crate) struct LineMap {
 }
 
 impl LineMap {
+    #[allow(dead_code)]
     pub(crate) fn new(source: &str) -> Self {
         let mut starts = vec![0usize];
         for (index, byte) in source.bytes().enumerate() {
@@ -785,7 +786,10 @@ impl LineMap {
                 starts.push(index + 1);
             }
         }
-        Self { starts, mapped: None }
+        Self {
+            starts,
+            mapped: None,
+        }
     }
 
     pub(crate) fn from_mapped(mapped: Vec<u32>) -> Self {
@@ -905,7 +909,9 @@ fn collect_type_decl_names(
     if source_path.is_empty() {
         declared.insert(simple.clone(), internal.clone());
     } else {
-        declared.entry(simple.clone()).or_insert_with(|| internal.clone());
+        declared
+            .entry(simple.clone())
+            .or_insert_with(|| internal.clone());
         declared.insert(format!("{source_path}.{simple}"), internal.clone());
     }
     let modifiers = parse_modifiers(concrete);
@@ -916,10 +922,8 @@ fn collect_type_decl_names(
             | SyntaxKind::EnumDecl
             | SyntaxKind::RecordDecl
     );
-    let static_nested = source_path.is_empty()
-        || parent_is_interface
-        || kind_static
-        || modifiers & ACC_STATIC != 0;
+    let static_nested =
+        source_path.is_empty() || parent_is_interface || kind_static || modifiers & ACC_STATIC != 0;
     let mut type_params = Vec::new();
     if let Some(list) = concrete.child_node(SyntaxKind::TypeParamList) {
         for param in list.children_nodes(SyntaxKind::TypeParam) {
@@ -1108,12 +1112,8 @@ pub(crate) fn extract_compilation_unit(
         };
         let mut visible = Vec::new();
         let mut invisible = Vec::new();
-        let mut deprecated = false;
         for annotation in root.children_nodes(SyntaxKind::Annotation) {
             if let Some(decl) = extract_annotation_decl(&annotation, &mut ctx) {
-                if decl.descriptor == "Ljava/lang/Deprecated;" {
-                    deprecated = true;
-                }
                 let internal = decl
                     .descriptor
                     .strip_prefix('L')
@@ -1185,10 +1185,9 @@ pub(crate) fn extract_compilation_unit(
                 .nest_host
                 .as_deref()
                 .is_some_and(|host| host == top_internal)
-                || classes[group_end]
-                    .outer
-                    .as_deref()
-                    .is_some_and(|outer| outer == top_internal || outer.starts_with(&format!("{top_internal}$")));
+                || classes[group_end].outer.as_deref().is_some_and(|outer| {
+                    outer == top_internal || outer.starts_with(&format!("{top_internal}$"))
+                });
             if !owned {
                 break;
             }
@@ -1206,10 +1205,7 @@ pub(crate) fn extract_compilation_unit(
             let mut suffix = 1usize;
             let helper_internal = loop {
                 let candidate = format!("{top_internal}${suffix}");
-                if classes
-                    .iter()
-                    .any(|class| class.internal_name == candidate)
-                {
+                if classes.iter().any(|class| class.internal_name == candidate) {
                     suffix += 1;
                 } else {
                     break candidate;
@@ -1221,7 +1217,9 @@ pub(crate) fn extract_compilation_unit(
                     class.assertions_disabled_owner = Some(helper_internal.clone());
                 }
             }
-            classes[group_start].nest_members.insert(0, helper_internal.clone());
+            classes[group_start]
+                .nest_members
+                .insert(0, helper_internal.clone());
             classes.push(ClassDecl {
                 name: String::new(),
                 internal_name: helper_internal.clone(),
@@ -1270,7 +1268,7 @@ pub(crate) fn extract_compilation_unit(
                 enclosing_method: Some((top_internal.clone(), String::new(), String::new())),
                 enum_switch_maps: Vec::new(),
                 captured_vars: Vec::new(),
-            local_constants: BTreeMap::new(),
+                local_constants: BTreeMap::new(),
             });
         }
         group_start = group_end;
@@ -1282,9 +1280,7 @@ fn list_nested_order(parent: &str, nested: &[ClassDecl], out: &mut Vec<String>) 
     let mut members: Vec<usize> = nested
         .iter()
         .enumerate()
-        .filter(|(_, child)| {
-            !child.is_local && child.outer.as_deref() == Some(parent)
-        })
+        .filter(|(_, child)| !child.is_local && child.outer.as_deref() == Some(parent))
         .map(|(index, _)| index)
         .collect();
     members.reverse();
@@ -1420,53 +1416,53 @@ fn first_assert_line_stmt(statement: &Stmt, consider: &mut impl FnMut(u32)) {
     }
 }
 
-fn first_assert_line_expr(expr: &Expr, consider: &mut impl FnMut(u32)) {
+fn first_assert_line_expr(expr: &Expr, _consider: &mut impl FnMut(u32)) {
     match expr {
-        Expr::Field { receiver, .. } => first_assert_line_expr(receiver, consider),
+        Expr::Field { receiver, .. } => first_assert_line_expr(receiver, _consider),
         Expr::Call { callee, args, .. } => {
-            first_assert_line_expr(callee, consider);
+            first_assert_line_expr(callee, _consider);
             for arg in args {
-                first_assert_line_expr(arg, consider);
+                first_assert_line_expr(arg, _consider);
             }
         }
         Expr::New { receiver, args, .. } => {
             if let Some(receiver) = receiver {
-                first_assert_line_expr(receiver, consider);
+                first_assert_line_expr(receiver, _consider);
             }
             for arg in args {
-                first_assert_line_expr(arg, consider);
+                first_assert_line_expr(arg, _consider);
             }
         }
         Expr::NewArray { dims, init, .. } => {
             for dim in dims.iter().flatten() {
-                first_assert_line_expr(dim, consider);
+                first_assert_line_expr(dim, _consider);
             }
             if let Some(items) = init {
                 for item in items {
-                    first_assert_line_expr(item, consider);
+                    first_assert_line_expr(item, _consider);
                 }
             }
         }
         Expr::ArrayAccess { array, index, .. } => {
-            first_assert_line_expr(array, consider);
-            first_assert_line_expr(index, consider);
+            first_assert_line_expr(array, _consider);
+            first_assert_line_expr(index, _consider);
         }
         Expr::ArrayInit { elements, .. } => {
             for element in elements {
-                first_assert_line_expr(element, consider);
+                first_assert_line_expr(element, _consider);
             }
         }
-        Expr::Instanceof { value, .. } => first_assert_line_expr(value, consider),
+        Expr::Instanceof { value, .. } => first_assert_line_expr(value, _consider),
         Expr::Unary { expr, .. } | Expr::Cast { expr, .. } => {
-            first_assert_line_expr(expr, consider)
+            first_assert_line_expr(expr, _consider)
         }
         Expr::Binary { lhs, rhs, .. } => {
-            first_assert_line_expr(lhs, consider);
-            first_assert_line_expr(rhs, consider);
+            first_assert_line_expr(lhs, _consider);
+            first_assert_line_expr(rhs, _consider);
         }
         Expr::Assign { lhs, rhs, .. } => {
-            first_assert_line_expr(lhs, consider);
-            first_assert_line_expr(rhs, consider);
+            first_assert_line_expr(lhs, _consider);
+            first_assert_line_expr(rhs, _consider);
         }
         Expr::Ternary {
             cond,
@@ -1474,9 +1470,9 @@ fn first_assert_line_expr(expr: &Expr, consider: &mut impl FnMut(u32)) {
             else_expr,
             ..
         } => {
-            first_assert_line_expr(cond, consider);
-            first_assert_line_expr(then_expr, consider);
-            first_assert_line_expr(else_expr, consider);
+            first_assert_line_expr(cond, _consider);
+            first_assert_line_expr(then_expr, _consider);
+            first_assert_line_expr(else_expr, _consider);
         }
         _ => {}
     }
@@ -1721,10 +1717,7 @@ fn javadoc_has_deprecated_tag(content: &str) -> bool {
         }
         let line = line.trim_start_matches([' ', '\t', '\x0c']);
         if let Some(rest) = line.strip_prefix("@deprecated") {
-            let ok = rest
-                .chars()
-                .next()
-                .is_none_or(|ch| ch.is_whitespace());
+            let ok = rest.chars().next().is_none_or(|ch| ch.is_whitespace());
             if ok {
                 return true;
             }
@@ -1938,9 +1931,7 @@ fn dotted_expr_name(expr: &Expr) -> Option<String> {
 
 fn annotation_enum_owner(name: &str, ctx: &ExtractContext<'_>) -> Option<String> {
     if let Some(owner) = ctx.resolver.static_imports.get(name) {
-        if crate::jdk_lookup::find_field_in_hierarchy(owner, name).is_some()
-            || !owner.is_empty()
-        {
+        if crate::jdk_lookup::find_field_in_hierarchy(owner, name).is_some() || !owner.is_empty() {
             return Some(owner.clone());
         }
     }
@@ -1960,10 +1951,7 @@ fn annotation_enum_owner(name: &str, ctx: &ExtractContext<'_>) -> Option<String>
     None
 }
 
-fn coerce_annotation_value(
-    value: AnnotationValue,
-    ty: &JType,
-) -> Option<AnnotationValue> {
+fn coerce_annotation_value(value: AnnotationValue, ty: &JType) -> Option<AnnotationValue> {
     match ty {
         JType::Boolean => match value {
             AnnotationValue::Bool(v) => Some(AnnotationValue::Bool(v)),
@@ -1990,9 +1978,9 @@ fn coerce_annotation_value(
             AnnotationValue::Float(bits) => Some(AnnotationValue::Float(bits)),
             AnnotationValue::Int(v) => Some(AnnotationValue::Float((v as f32).to_bits())),
             AnnotationValue::Long(v) => Some(AnnotationValue::Float((v as f32).to_bits())),
-            AnnotationValue::Double(bits) => {
-                Some(AnnotationValue::Float((f64::from_bits(bits) as f32).to_bits()))
-            }
+            AnnotationValue::Double(bits) => Some(AnnotationValue::Float(
+                (f64::from_bits(bits) as f32).to_bits(),
+            )),
             _ => None,
         },
         JType::Double => match value {
@@ -2157,8 +2145,8 @@ fn extract_annotation_default(
                 return coerce_annotation_value(value, return_ty);
             }
             SyntaxKind::Expr => {
-                let value = extract_expr(inner, ctx)
-                    .and_then(|expr| eval_annotation_expr(&expr, ctx))?;
+                let value =
+                    extract_expr(inner, ctx).and_then(|expr| eval_annotation_expr(&expr, ctx))?;
                 return coerce_annotation_value(value, return_ty);
             }
             _ => {}
@@ -2278,8 +2266,7 @@ fn extract_class(
     let saved_names = ctx.type_var_names.clone();
     let saved_erasures = ctx.type_var_erasures.clone();
     if outer.is_some()
-        && (static_nested
-            || outer.is_some_and(|parent| parent.local && parent.enclosing_static))
+        && (static_nested || outer.is_some_and(|parent| parent.local && parent.enclosing_static))
     {
         ctx.type_var_names.clear();
         ctx.type_var_erasures.clear();
@@ -2310,8 +2297,10 @@ fn extract_class(
             }
         }
     }
-    ctx.type_supers
-        .insert(internal_name.clone(), (super_name.clone(), interfaces.clone()));
+    ctx.type_supers.insert(
+        internal_name.clone(),
+        (super_name.clone(), interfaces.clone()),
+    );
     let mut class_signature = None;
     let super_generic = super_node
         .as_ref()
@@ -2321,11 +2310,7 @@ fn extract_class(
     let interfaces_generic = interface_nodes
         .iter()
         .any(|ty| type_ref_has_generics(ty, ctx));
-    if type_params_sig.is_some()
-        || super_generic
-        || interfaces_generic
-        || enclosing_generic_super
-    {
+    if type_params_sig.is_some() || super_generic || interfaces_generic || enclosing_generic_super {
         let mut sig = type_params_sig.clone().unwrap_or_default();
         if enclosing_generic_super && !super_generic {
             sig.push_str(&format!("L{super_name};"));
@@ -2355,7 +2340,11 @@ fn extract_class(
     let body = node.child_node(SyntaxKind::ClassBody)?;
     let previous_depth = ctx.current_depth;
     ctx.current_depth = current_depth;
-    if ctx.local_types.values().any(|value| value == &internal_name) {
+    if ctx
+        .local_types
+        .values()
+        .any(|value| value == &internal_name)
+    {
         for member in body.children_nodes(SyntaxKind::Member) {
             let Some(member_node) = member.first_child_node() else {
                 continue;
@@ -2427,7 +2416,10 @@ fn extract_class(
                         enclosing_method: None,
                         enclosing_static: false,
                     };
-                    if ctx.local_types.values().any(|value| value == &internal_name)
+                    if ctx
+                        .local_types
+                        .values()
+                        .any(|value| value == &internal_name)
                         && let Some(ident) = nested_node.child_token(SyntaxKind::Ident)
                     {
                         ctx.local_types.insert(
@@ -2445,8 +2437,13 @@ fn extract_class(
                                 ctx,
                                 nested_classes,
                             ) {
-                                if ctx.local_types.values().any(|value| value == &internal_name) {
-                                    ctx.local_types.insert(child.name.clone(), child.internal_name.clone());
+                                if ctx
+                                    .local_types
+                                    .values()
+                                    .any(|value| value == &internal_name)
+                                {
+                                    ctx.local_types
+                                        .insert(child.name.clone(), child.internal_name.clone());
                                 }
                                 nested_classes.push(child);
                             }
@@ -2461,8 +2458,13 @@ fn extract_class(
                                 ctx,
                                 nested_classes,
                             ) {
-                                if ctx.local_types.values().any(|value| value == &internal_name) {
-                                    ctx.local_types.insert(child.name.clone(), child.internal_name.clone());
+                                if ctx
+                                    .local_types
+                                    .values()
+                                    .any(|value| value == &internal_name)
+                                {
+                                    ctx.local_types
+                                        .insert(child.name.clone(), child.internal_name.clone());
                                 }
                                 nested_classes.push(child);
                             }
@@ -2476,8 +2478,13 @@ fn extract_class(
                                 ctx,
                                 nested_classes,
                             ) {
-                                if ctx.local_types.values().any(|value| value == &internal_name) {
-                                    ctx.local_types.insert(child.name.clone(), child.internal_name.clone());
+                                if ctx
+                                    .local_types
+                                    .values()
+                                    .any(|value| value == &internal_name)
+                                {
+                                    ctx.local_types
+                                        .insert(child.name.clone(), child.internal_name.clone());
                                 }
                                 nested_classes.push(child);
                             }
@@ -2639,7 +2646,7 @@ fn extract_class(
         enclosing_method,
         enum_switch_maps: Vec::new(),
         captured_vars: Vec::new(),
-            local_constants: BTreeMap::new(),
+        local_constants: BTreeMap::new(),
     });
     ctx.type_var_names = saved_names;
     ctx.type_var_erasures = saved_erasures;
@@ -2709,8 +2716,10 @@ fn extract_enum(
             interface_nodes.push(ty);
         }
     }
-    ctx.type_supers
-        .insert(internal_name.clone(), ("java/lang/Enum".into(), interfaces.clone()));
+    ctx.type_supers.insert(
+        internal_name.clone(),
+        ("java/lang/Enum".into(), interfaces.clone()),
+    );
     let line = node.child_token(SyntaxKind::KwEnum).map_or_else(
         || ctx.lines.line(node.range().start()),
         |token| ctx.lines.line(token.range().start()),
@@ -2834,7 +2843,10 @@ fn extract_enum(
                         enclosing_method: None,
                         enclosing_static: false,
                     };
-                    if ctx.local_types.values().any(|value| value == &internal_name)
+                    if ctx
+                        .local_types
+                        .values()
+                        .any(|value| value == &internal_name)
                         && let Some(ident) = nested_node.child_token(SyntaxKind::Ident)
                     {
                         ctx.local_types.insert(
@@ -2852,8 +2864,13 @@ fn extract_enum(
                                 ctx,
                                 nested_classes,
                             ) {
-                                if ctx.local_types.values().any(|value| value == &internal_name) {
-                                    ctx.local_types.insert(child.name.clone(), child.internal_name.clone());
+                                if ctx
+                                    .local_types
+                                    .values()
+                                    .any(|value| value == &internal_name)
+                                {
+                                    ctx.local_types
+                                        .insert(child.name.clone(), child.internal_name.clone());
                                 }
                                 nested_classes.push(child);
                             }
@@ -2868,8 +2885,13 @@ fn extract_enum(
                                 ctx,
                                 nested_classes,
                             ) {
-                                if ctx.local_types.values().any(|value| value == &internal_name) {
-                                    ctx.local_types.insert(child.name.clone(), child.internal_name.clone());
+                                if ctx
+                                    .local_types
+                                    .values()
+                                    .any(|value| value == &internal_name)
+                                {
+                                    ctx.local_types
+                                        .insert(child.name.clone(), child.internal_name.clone());
                                 }
                                 nested_classes.push(child);
                             }
@@ -2883,8 +2905,13 @@ fn extract_enum(
                                 ctx,
                                 nested_classes,
                             ) {
-                                if ctx.local_types.values().any(|value| value == &internal_name) {
-                                    ctx.local_types.insert(child.name.clone(), child.internal_name.clone());
+                                if ctx
+                                    .local_types
+                                    .values()
+                                    .any(|value| value == &internal_name)
+                                {
+                                    ctx.local_types
+                                        .insert(child.name.clone(), child.internal_name.clone());
                                 }
                                 nested_classes.push(child);
                             }
@@ -3092,7 +3119,7 @@ fn extract_enum(
         }),
         enum_switch_maps: Vec::new(),
         captured_vars: Vec::new(),
-            local_constants: BTreeMap::new(),
+        local_constants: BTreeMap::new(),
     })
 }
 
@@ -3171,8 +3198,10 @@ fn extract_interface(
     if is_annotation {
         interfaces.push("java/lang/annotation/Annotation".into());
     }
-    ctx.type_supers
-        .insert(internal_name.clone(), ("java/lang/Object".into(), interfaces.clone()));
+    ctx.type_supers.insert(
+        internal_name.clone(),
+        ("java/lang/Object".into(), interfaces.clone()),
+    );
     let (annotations, invisible_annotations, mut deprecated) = extract_annotations(node, ctx);
     deprecated |= has_deprecated_doc_comment(ctx.source, node.range().start());
     let mut class_signature = None;
@@ -3243,7 +3272,10 @@ fn extract_interface(
                         enclosing_method: None,
                         enclosing_static: false,
                     };
-                    if ctx.local_types.values().any(|value| value == &internal_name)
+                    if ctx
+                        .local_types
+                        .values()
+                        .any(|value| value == &internal_name)
                         && let Some(ident) = nested_node.child_token(SyntaxKind::Ident)
                     {
                         ctx.local_types.insert(
@@ -3261,8 +3293,13 @@ fn extract_interface(
                                 ctx,
                                 nested_classes,
                             ) {
-                                if ctx.local_types.values().any(|value| value == &internal_name) {
-                                    ctx.local_types.insert(child.name.clone(), child.internal_name.clone());
+                                if ctx
+                                    .local_types
+                                    .values()
+                                    .any(|value| value == &internal_name)
+                                {
+                                    ctx.local_types
+                                        .insert(child.name.clone(), child.internal_name.clone());
                                 }
                                 nested_classes.push(child);
                             }
@@ -3277,8 +3314,13 @@ fn extract_interface(
                                 ctx,
                                 nested_classes,
                             ) {
-                                if ctx.local_types.values().any(|value| value == &internal_name) {
-                                    ctx.local_types.insert(child.name.clone(), child.internal_name.clone());
+                                if ctx
+                                    .local_types
+                                    .values()
+                                    .any(|value| value == &internal_name)
+                                {
+                                    ctx.local_types
+                                        .insert(child.name.clone(), child.internal_name.clone());
                                 }
                                 nested_classes.push(child);
                             }
@@ -3292,8 +3334,13 @@ fn extract_interface(
                                 ctx,
                                 nested_classes,
                             ) {
-                                if ctx.local_types.values().any(|value| value == &internal_name) {
-                                    ctx.local_types.insert(child.name.clone(), child.internal_name.clone());
+                                if ctx
+                                    .local_types
+                                    .values()
+                                    .any(|value| value == &internal_name)
+                                {
+                                    ctx.local_types
+                                        .insert(child.name.clone(), child.internal_name.clone());
                                 }
                                 nested_classes.push(child);
                             }
@@ -3359,7 +3406,7 @@ fn extract_interface(
         }),
         enum_switch_maps: Vec::new(),
         captured_vars: Vec::new(),
-            local_constants: BTreeMap::new(),
+        local_constants: BTreeMap::new(),
     });
     ctx.type_var_names = saved_names;
     ctx.type_var_erasures = saved_erasures;
@@ -3977,7 +4024,15 @@ fn type_signature(node: &SyntaxNode, ctx: &ExtractContext<'_>) -> String {
                     args_signature.push_str(&type_arg_signature(&arg, ctx));
                 }
             }
-            named_type_signature(&internal, if args_signature.is_empty() { None } else { Some(&args_signature) }, ctx)
+            named_type_signature(
+                &internal,
+                if args_signature.is_empty() {
+                    None
+                } else {
+                    Some(&args_signature)
+                },
+                ctx,
+            )
         }
         _ => "Ljava/lang/Object;".into(),
     }
@@ -4007,9 +4062,8 @@ fn named_type_signature(
             .get(&cumulative)
             .map(|meta| meta.static_nested)
             .or_else(|| {
-                crate::jdk_lookup::class_info(&cumulative).map(|info| {
-                    info.inner_flags & ACC_STATIC != 0
-                })
+                crate::jdk_lookup::class_info(&cumulative)
+                    .map(|info| info.inner_flags & ACC_STATIC != 0)
             })
             .unwrap_or(false);
         let parent_params = ctx
@@ -4332,11 +4386,10 @@ fn parse_descriptor_type(bytes: &[u8], index: &mut usize) -> JType {
 }
 
 fn extract_block(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> Option<Block> {
-    let line = node
-        .child_token(SyntaxKind::LBrace)
-        .map_or_else(|| ctx.lines.line(node.range().start()), |token| {
-            ctx.lines.line(token.range().start())
-        });
+    let line = node.child_token(SyntaxKind::LBrace).map_or_else(
+        || ctx.lines.line(node.range().start()),
+        |token| ctx.lines.line(token.range().start()),
+    );
     let closing_line = node
         .child_token(SyntaxKind::RBrace)
         .map_or(line, |token| ctx.lines.line(token.range().start()));

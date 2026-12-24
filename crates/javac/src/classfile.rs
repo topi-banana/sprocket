@@ -6,13 +6,12 @@ use crate::CompileOptions;
 use crate::codegen::{BootstrapMethod, CompiledMethod, MethodGen, StackMapFrame, VType};
 use crate::model::{
     ACC_ABSTRACT, ACC_NATIVE, ACC_STATIC, AnnotationDecl, AnnotationValue, ClassDecl, ConstValue,
-    JType, MethodDecl,
+    MethodDecl,
 };
 use crate::pool::{ConstantPool, CpEntry, push_u2, push_u4};
 use crate::program::Program;
 
 const STRING_CONCAT_DESCRIPTOR: &str = "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/invoke/CallSite;";
-
 
 #[derive(Debug, Clone)]
 struct InnerEntry {
@@ -39,39 +38,46 @@ impl InnerBuilder {
         if name.is_empty() || name.starts_with('[') || self.seen.iter().any(|item| item == name) {
             return;
         }
-        let (outer_chain, outer, inner_name, flags) =
-            if let Some(class) = program.class_by_internal(name) {
-                if class.inner_name.is_none() {
-                    return;
-                }
-                let outer_chain = class
-                    .outer
-                    .clone()
-                    .filter(|outer| !outer.is_empty() && outer != name);
-                let outer = if class.is_local { None } else { class.outer.clone() };
-                (outer_chain, outer, class.inner_name.clone(), class.inner_flags)
-            } else if let Some(info) = crate::jdk_lookup::class_info(name) {
-                if info.inner_name.is_empty()
-                    && info.inner_outer.is_empty()
-                    && info.inner_flags == 0
-                {
-                    return;
-                }
-                let outer_chain = if info.inner_outer.is_empty() {
-                    None
-                } else {
-                    Some(info.inner_outer.to_string())
-                };
-                let outer = outer_chain.clone();
-                let inner_name = if info.inner_name.is_empty() {
-                    None
-                } else {
-                    Some(info.inner_name.to_string())
-                };
-                (outer_chain, outer, inner_name, info.inner_flags)
-            } else {
+        let (outer_chain, outer, inner_name, flags) = if let Some(class) =
+            program.class_by_internal(name)
+        {
+            if class.inner_name.is_none() {
                 return;
+            }
+            let outer_chain = class
+                .outer
+                .clone()
+                .filter(|outer| !outer.is_empty() && outer != name);
+            let outer = if class.is_local {
+                None
+            } else {
+                class.outer.clone()
             };
+            (
+                outer_chain,
+                outer,
+                class.inner_name.clone(),
+                class.inner_flags,
+            )
+        } else if let Some(info) = crate::jdk_lookup::class_info(name) {
+            if info.inner_name.is_empty() && info.inner_outer.is_empty() && info.inner_flags == 0 {
+                return;
+            }
+            let outer_chain = if info.inner_outer.is_empty() {
+                None
+            } else {
+                Some(info.inner_outer.to_string())
+            };
+            let outer = outer_chain.clone();
+            let inner_name = if info.inner_name.is_empty() {
+                None
+            } else {
+                Some(info.inner_name.to_string())
+            };
+            (outer_chain, outer, inner_name, info.inner_flags)
+        } else {
+            return;
+        };
         if let Some(outer_name) = outer_chain {
             self.add_name(program, &outer_name);
         }
@@ -103,15 +109,10 @@ impl InnerBuilder {
         }
     }
 
-    fn add_cp_since(
-        &mut self,
-        program: &Program,
-        pool: &ConstantPool,
-        scan: &mut usize,
-    ) {
+    fn add_cp_since(&mut self, program: &Program, pool: &ConstantPool, scan: &mut usize) {
         let entries = pool.entries();
-        for index in *scan..entries.len() {
-            match &entries[index] {
+        for entry in entries.iter().skip(*scan) {
+            match entry {
                 Some(CpEntry::Class(name_index)) => {
                     if let Some(name) = pool.utf8_at(*name_index) {
                         let name = name.to_string();
@@ -130,7 +131,12 @@ impl InnerBuilder {
         *scan = entries.len();
     }
 
-    fn write_entries(&self, pool: &mut ConstantPool, class_attributes: &mut Vec<u8>, count: &mut u16) {
+    fn write_entries(
+        &self,
+        pool: &mut ConstantPool,
+        class_attributes: &mut Vec<u8>,
+        count: &mut u16,
+    ) {
         if self.entries.is_empty() {
             return;
         }
@@ -140,10 +146,7 @@ impl InnerBuilder {
             .iter()
             .map(|entry| {
                 let inner = pool.class(&entry.internal);
-                let outer = entry
-                    .outer
-                    .as_deref()
-                    .map_or(0, |outer| pool.class(outer));
+                let outer = entry.outer.as_deref().map_or(0, |outer| pool.class(outer));
                 let inner_name = entry.inner_name.as_deref().map_or(0, |inner| {
                     if inner.is_empty() {
                         0
@@ -244,7 +247,7 @@ pub(crate) fn compile_class(
         }
     }
     if !class.enum_switch_maps.is_empty() {
-        compiled_methods.push(crate::codegen::compile_switch_maps_method(&class, &mut pool));
+        compiled_methods.push(crate::codegen::compile_switch_maps_method(class, &mut pool));
     } else if !class.static_init.is_empty() || is_enum || class.has_assertions {
         let clinit = MethodDecl {
             name: "<clinit>".into(),
@@ -294,9 +297,10 @@ pub(crate) fn compile_class(
         let mut local_children: Vec<String> = Vec::new();
         for entry in &program.classes {
             if entry.outer.as_deref() == Some(class.internal_name.as_str())
-                || entry.enclosing_method.as_ref().is_some_and(|(owner, _, _)| {
-                    owner == &class.internal_name
-                })
+                || entry
+                    .enclosing_method
+                    .as_ref()
+                    .is_some_and(|(owner, _, _)| owner == &class.internal_name)
             {
                 if entry.is_local {
                     if entry.inner_name.as_deref() == Some("") {
@@ -553,7 +557,11 @@ pub(crate) fn compile_class(
             &method.annotations,
             &method.invisible_annotations,
         );
-        for annotations in method.param_annotations.iter().chain(method.param_invisible_annotations.iter()) {
+        for annotations in method
+            .param_annotations
+            .iter()
+            .chain(method.param_invisible_annotations.iter())
+        {
             let mut names = Vec::new();
             annotation_class_names(annotations, &mut names);
             for name in names {
@@ -903,18 +911,11 @@ fn signature_class_names(signature: &str, out: &mut Vec<String>) {
     }
 }
 
-fn parse_signature_class(
-    bytes: &[u8],
-    index: &mut usize,
-    out: &mut Vec<String>,
-    prefix: &str,
-) {
+fn parse_signature_class(bytes: &[u8], index: &mut usize, out: &mut Vec<String>, prefix: &str) {
     let mut cumulative = prefix.to_string();
     loop {
         let start = *index;
-        while *index < bytes.len()
-            && !matches!(bytes[*index], b'<' | b'.' | b';')
-        {
+        while *index < bytes.len() && !matches!(bytes[*index], b'<' | b'.' | b';') {
             *index += 1;
         }
         let segment = String::from_utf8_lossy(&bytes[start..*index]).into_owned();
@@ -968,13 +969,6 @@ fn parse_signature_type_args(bytes: &[u8], index: &mut usize, out: &mut Vec<Stri
     }
     if *index < bytes.len() && bytes[*index] == b'>' {
         *index += 1;
-    }
-}
-
-fn add_inner<'a>(entry: &'a ClassDecl, entries: &mut Vec<&'a ClassDecl>, seen: &mut Vec<String>) {
-    if entry.inner_name.is_some() && !seen.contains(&entry.internal_name) {
-        seen.push(entry.internal_name.clone());
-        entries.push(entry);
     }
 }
 

@@ -6,9 +6,9 @@ use core::cell::RefCell;
 
 use crate::model::{
     ACC_BRIDGE, ACC_ENUM, ACC_FINAL, ACC_INTERFACE, ACC_PRIVATE, ACC_STATIC, ACC_SUPER,
-    ACC_SYNTHETIC, AccessorInfo, AccessorKind, AnnotationDecl, AnnotationValue, AssignOp, BinOp,
-    Block, BridgeInfo, CaptureVar, ClassDecl, ConstValue, EnumSwitchMapInfo, Expr, FieldDecl,
-    InitItem, JType, MethodDecl, Param, Stmt, jtype_from_descriptor, jtypes_from_descriptor,
+    ACC_SYNTHETIC, AccessorInfo, AccessorKind, AnnotationDecl, AnnotationValue, AssignOp, Block,
+    BridgeInfo, CaptureVar, ClassDecl, ConstValue, EnumSwitchMapInfo, Expr, FieldDecl, InitItem,
+    JType, MethodDecl, Param, Stmt, jtype_from_descriptor, jtypes_from_descriptor,
 };
 
 #[derive(Debug, Clone)]
@@ -23,9 +23,6 @@ pub(crate) struct FieldInfo {
 #[derive(Debug, Clone)]
 pub(crate) struct QualifiedSuperAccessor {
     pub acc_owner: String,
-    pub member_owner: String,
-    pub member_name: String,
-    pub member_desc: String,
     pub name: String,
     pub descriptor: String,
     pub params: Vec<JType>,
@@ -64,7 +61,8 @@ pub(crate) struct Program {
     pub index: BTreeMap<String, usize>,
     pub roots: BTreeMap<String, String>,
     pub enum_switches: RefCell<BTreeMap<String, EnumSwitchHelperState>>,
-    pub qualified_super_accessors: BTreeMap<(String, String, String, String, u8), QualifiedSuperAccessor>,
+    pub qualified_super_accessors:
+        BTreeMap<(String, String, String, String, u8), QualifiedSuperAccessor>,
 }
 
 impl Program {
@@ -76,7 +74,10 @@ impl Program {
             return true;
         }
         match (from, to) {
-            (JType::Byte, JType::Short | JType::Int | JType::Long | JType::Float | JType::Double)
+            (
+                JType::Byte,
+                JType::Short | JType::Int | JType::Long | JType::Float | JType::Double,
+            )
             | (JType::Short, JType::Int | JType::Long | JType::Float | JType::Double)
             | (JType::Char, JType::Int | JType::Long | JType::Float | JType::Double)
             | (JType::Int, JType::Long | JType::Float | JType::Double)
@@ -339,9 +340,8 @@ impl Program {
                         let rhs_ty = if matches!(
                             op,
                             AssignOp::ShlAssign | AssignOp::ShrAssign | AssignOp::UshrAssign
-                        ) {
-                            JType::Int
-                        } else if field.ty.is_int_like() {
+                        ) || field.ty.is_int_like()
+                        {
                             JType::Int
                         } else {
                             field.ty.clone()
@@ -406,9 +406,6 @@ impl Program {
 
             let accessor = QualifiedSuperAccessor {
                 acc_owner: target_internal.clone(),
-                member_owner: member_owner.clone(),
-                member_name: member_name.clone(),
-                member_desc: member_desc.clone(),
                 name: accessor_name.clone(),
                 descriptor: make_method_desc(&params, &member_ty),
                 params,
@@ -460,8 +457,7 @@ impl Program {
                 }),
             };
             let key = (target_internal.clone(), accessor_name.clone());
-            if !generated_methods.contains_key(&key) {
-                generated_methods.insert(key, accessor_name);
+            if generated_methods.insert(key, accessor_name).is_none() {
                 additions.push((target_internal, method));
             }
             accessor_map.insert(map_key, accessor);
@@ -501,7 +497,9 @@ impl Program {
             let mut suffix = 1u32;
             let class_name = loop {
                 let candidate = format!("{root}${suffix}");
-                if !self.index.contains_key(&candidate) && !self.classes.iter().any(|c| c.internal_name == candidate) {
+                if !self.index.contains_key(&candidate)
+                    && !self.classes.iter().any(|c| c.internal_name == candidate)
+                {
                     break candidate;
                 }
                 suffix += 1;
@@ -627,12 +625,13 @@ impl Program {
             helper.local_constants = BTreeMap::new();
             if let Some(root_class) = self.class_by_internal_mut(root) {
                 if !root_class.nest_members.contains(&helper.internal_name) {
-                    root_class.nest_members.insert(0, helper.internal_name.clone());
+                    root_class
+                        .nest_members
+                        .insert(0, helper.internal_name.clone());
                 }
             }
             let position = self.classes.len();
-            self.index
-                .insert(helper.internal_name.clone(), position);
+            self.index.insert(helper.internal_name.clone(), position);
             self.classes.push(helper);
             roots_needing_recompile.push((root.clone(), helper_state.class_name.clone()));
         }
@@ -752,7 +751,14 @@ impl Program {
         args: &[JType],
     ) -> Option<MethodInfo> {
         let class = self.class_by_internal(class_name)?;
-        pick_overload(&class.internal_name, class, "<init>", args, true, &self.classes)
+        pick_overload(
+            &class.internal_name,
+            class,
+            "<init>",
+            args,
+            true,
+            &self.classes,
+        )
     }
 }
 
@@ -1038,7 +1044,11 @@ fn make_accessibility_bridge(
             target_owner,
             target_name: super_method.name.clone(),
             target_desc: super_method.descriptor.clone(),
-            target_params: super_method.params.iter().map(|param| param.ty.clone()).collect(),
+            target_params: super_method
+                .params
+                .iter()
+                .map(|param| param.ty.clone())
+                .collect(),
             target_return_ty: super_method.return_ty.clone(),
             return_cast: None,
             is_special: true,
@@ -1246,8 +1256,7 @@ fn compute_bridges(class: &ClassDecl, classes: &[ClassDecl]) -> Vec<MethodDecl> 
                             && candidate.flags & ACC_FINAL == 0
                             && candidate.descriptor != super_method.descriptor
                         {
-                            let extra_key =
-                                (candidate.name.clone(), candidate.descriptor.clone());
+                            let extra_key = (candidate.name.clone(), candidate.descriptor.clone());
                             if !seen.contains(&extra_key) {
                                 seen.push(extra_key);
                                 inherited_bridges.push(make_bridge(
@@ -1366,10 +1375,14 @@ fn class_uses_outer(class: &ClassDecl, classes: &[ClassDecl]) -> bool {
         .filter(|method| !method.is_constructor)
         .filter_map(|method| method.body.as_ref())
         .any(|body| block_uses_qualified_this(body, &class.name))
-        || class.static_init.iter().chain(class.instance_init.iter()).any(|item| match item {
-            InitItem::Field { expr, .. } => expr_uses_qualified_this(expr, &class.name),
-            InitItem::Block(block) => block_uses_qualified_this(block, &class.name),
-        });
+        || class
+            .static_init
+            .iter()
+            .chain(class.instance_init.iter())
+            .any(|item| match item {
+                InitItem::Field { expr, .. } => expr_uses_qualified_this(expr, &class.name),
+                InitItem::Block(block) => block_uses_qualified_this(block, &class.name),
+            });
     if has_qualified_this {
         return true;
     }
@@ -1755,9 +1768,9 @@ fn best_return_candidate<'a>(
 fn pick_overload_from(
     all: &[&MethodDecl],
     owner: &str,
-    method_name: &str,
+    _method_name: &str,
     args: &[JType],
-    constructor: bool,
+    _constructor: bool,
     classes: &[ClassDecl],
 ) -> Option<MethodInfo> {
     if all.is_empty() {
@@ -1857,6 +1870,7 @@ fn pick_overload_from(
     })
 }
 
+#[allow(dead_code)]
 pub(crate) fn simple_assignable(from: &JType, to: &JType) -> bool {
     if from == to {
         return true;
@@ -1872,9 +1886,7 @@ pub(crate) fn simple_assignable(from: &JType, to: &JType) -> bool {
         | (JType::Long, JType::Float | JType::Double)
         | (JType::Float, JType::Double) => true,
         (JType::Object(from), JType::Object(to)) => {
-            to == "java/lang/Object"
-                || from == to
-                || crate::jdk_lookup::is_subtype_name(from, to)
+            to == "java/lang/Object" || from == to || crate::jdk_lookup::is_subtype_name(from, to)
         }
         (JType::Array(_), JType::Object(name)) => {
             name == "java/lang/Object"
@@ -1886,17 +1898,28 @@ pub(crate) fn simple_assignable(from: &JType, to: &JType) -> bool {
     }
 }
 
-
 fn coerce_field_const(value: ConstValue, ty: &JType) -> Option<ConstValue> {
     match (value, ty) {
-        (ConstValue::Integer(value), JType::Boolean) => Some(ConstValue::Integer(i32::from(value != 0))),
-        (ConstValue::Integer(value), JType::Byte) => Some(ConstValue::Integer(i32::from(value as i8))),
-        (ConstValue::Integer(value), JType::Short) => Some(ConstValue::Integer(i32::from(value as i16))),
-        (ConstValue::Integer(value), JType::Char) => Some(ConstValue::Integer(i32::from(value as u16))),
-        (ConstValue::Integer(value), JType::Int) => Some(ConstValue::Integer(value as i32)),
+        (ConstValue::Integer(value), JType::Boolean) => {
+            Some(ConstValue::Integer(i32::from(value != 0)))
+        }
+        (ConstValue::Integer(value), JType::Byte) => {
+            Some(ConstValue::Integer(i32::from(value as i8)))
+        }
+        (ConstValue::Integer(value), JType::Short) => {
+            Some(ConstValue::Integer(i32::from(value as i16)))
+        }
+        (ConstValue::Integer(value), JType::Char) => {
+            Some(ConstValue::Integer(i32::from(value as u16)))
+        }
+        (ConstValue::Integer(value), JType::Int) => Some(ConstValue::Integer(value)),
         (ConstValue::Integer(value), JType::Long) => Some(ConstValue::Long(i64::from(value))),
-        (ConstValue::Integer(value), JType::Float) => Some(ConstValue::Float((value as f32).to_bits())),
-        (ConstValue::Integer(value), JType::Double) => Some(ConstValue::Double((value as f64).to_bits())),
+        (ConstValue::Integer(value), JType::Float) => {
+            Some(ConstValue::Float((value as f32).to_bits()))
+        }
+        (ConstValue::Integer(value), JType::Double) => {
+            Some(ConstValue::Double((value as f64).to_bits()))
+        }
         (ConstValue::Long(value), JType::Long) => Some(ConstValue::Long(value)),
         (ConstValue::Long(value), JType::Int) => Some(ConstValue::Integer(value as i32)),
         (ConstValue::Float(bits), JType::Float) => Some(ConstValue::Float(bits)),
@@ -1921,11 +1944,7 @@ fn expr_dotted_name(expr: &Expr) -> Option<String> {
     }
 }
 
-fn resolve_class_in_source(
-    name: &str,
-    class: &ClassDecl,
-    classes: &[ClassDecl],
-) -> Option<String> {
+fn resolve_class_in_source(name: &str, class: &ClassDecl, classes: &[ClassDecl]) -> Option<String> {
     if let Some(internal) = class.declared.get(name) {
         return Some(internal.clone());
     }
@@ -1947,7 +1966,11 @@ fn resolve_class_in_source(
     None
 }
 
-fn eval_class_const_local(expr: &Expr, class: &ClassDecl, classes: &[ClassDecl]) -> Option<ConstValue> {
+fn eval_class_const_local(
+    expr: &Expr,
+    class: &ClassDecl,
+    classes: &[ClassDecl],
+) -> Option<ConstValue> {
     match expr {
         Expr::Name(name, _) => {
             if let Some(field) = class.fields.iter().rev().find(|field| &field.name == name) {
@@ -1957,7 +1980,10 @@ fn eval_class_const_local(expr: &Expr, class: &ClassDecl, classes: &[ClassDecl])
             }
             if let Some(owner) = class.static_imports.get(name) {
                 let owner_internal = owner.replace('.', "/");
-                if let Some(target) = classes.iter().find(|item| item.internal_name == owner_internal) {
+                if let Some(target) = classes
+                    .iter()
+                    .find(|item| item.internal_name == owner_internal)
+                {
                     if let Some(field) = target.fields.iter().find(|field| &field.name == name) {
                         if let Some(constant) = &field.constant {
                             return Some(constant.clone());
@@ -1987,8 +2013,12 @@ fn eval_class_const_local(expr: &Expr, class: &ClassDecl, classes: &[ClassDecl])
             crate::model::UnaryOp::Minus => match eval_class_const_local(expr, class, classes)? {
                 ConstValue::Integer(value) => Some(ConstValue::Integer(value.wrapping_neg())),
                 ConstValue::Long(value) => Some(ConstValue::Long(value.wrapping_neg())),
-                ConstValue::Float(bits) => Some(ConstValue::Float((-f32::from_bits(bits)).to_bits())),
-                ConstValue::Double(bits) => Some(ConstValue::Double((-f64::from_bits(bits)).to_bits())),
+                ConstValue::Float(bits) => {
+                    Some(ConstValue::Float((-f32::from_bits(bits)).to_bits()))
+                }
+                ConstValue::Double(bits) => {
+                    Some(ConstValue::Double((-f64::from_bits(bits)).to_bits()))
+                }
                 other => Some(other),
             },
             crate::model::UnaryOp::BitNot => match eval_class_const_local(expr, class, classes)? {
@@ -2022,7 +2052,8 @@ fn eval_class_const_local(expr: &Expr, class: &ClassDecl, classes: &[ClassDecl])
             if let (Some(l), Some(r)) = (const_to_i64_local(&left), const_to_i64_local(&right)) {
                 let l = l as i32;
                 let r = r as i32;
-                let is_long = matches!(left, ConstValue::Long(_)) || matches!(right, ConstValue::Long(_));
+                let is_long =
+                    matches!(left, ConstValue::Long(_)) || matches!(right, ConstValue::Long(_));
                 let value = match op {
                     crate::model::BinOp::Add => l.wrapping_add(r),
                     crate::model::BinOp::Sub => l.wrapping_sub(r),
@@ -2118,10 +2149,15 @@ fn make_method_desc(params: &[JType], return_ty: &JType) -> String {
 }
 
 pub(crate) fn access_assign_code(ty: JType, op: AssignOp) -> Option<u8> {
-    if matches!(op, AssignOp::ShlAssign | AssignOp::ShrAssign | AssignOp::UshrAssign) {
+    if matches!(
+        op,
+        AssignOp::ShlAssign | AssignOp::ShrAssign | AssignOp::UshrAssign
+    ) {
         return None;
     }
-    if op == AssignOp::AddAssign && matches!(ty, JType::Object(ref name) if name == "java/lang/String") {
+    if op == AssignOp::AddAssign
+        && matches!(ty, JType::Object(ref name) if name == "java/lang/String")
+    {
         return None;
     }
     let base = match ty {
@@ -2144,11 +2180,7 @@ pub(crate) fn access_assign_code(ty: JType, op: AssignOp) -> Option<u8> {
         _ => return None,
     };
     let code = code + 1;
-    if code > 99 {
-        None
-    } else {
-        Some(code as u8)
-    }
+    if code > 99 { None } else { Some(code as u8) }
 }
 
 fn collect_super_sites_init(item: &InitItem, class: &str, out: &mut Vec<SuperAccessSite>) {
@@ -2269,9 +2301,7 @@ fn collect_super_sites_stmt(statement: &Stmt, class: &str, out: &mut Vec<SuperAc
 fn collect_super_sites_expr(expr: &Expr, class: &str, out: &mut Vec<SuperAccessSite>) {
     match expr {
         Expr::Assign { op, lhs, rhs, .. } => {
-            if let Expr::Field {
-                receiver, name, ..
-            } = lhs.as_ref()
+            if let Expr::Field { receiver, name, .. } = lhs.as_ref()
                 && let Expr::QualifiedSuper(target, _) = receiver.as_ref()
             {
                 let kind = match op {
@@ -2290,9 +2320,7 @@ fn collect_super_sites_expr(expr: &Expr, class: &str, out: &mut Vec<SuperAccessS
             collect_super_sites_expr(lhs, class, out);
             collect_super_sites_expr(rhs, class, out);
         }
-        Expr::Field {
-            receiver, name, ..
-        } => {
+        Expr::Field { receiver, name, .. } => {
             if let Expr::QualifiedSuper(target, _) = receiver.as_ref() {
                 out.push(SuperAccessSite {
                     class: class.to_string(),
@@ -2305,9 +2333,7 @@ fn collect_super_sites_expr(expr: &Expr, class: &str, out: &mut Vec<SuperAccessS
             }
         }
         Expr::Call { callee, args, .. } => {
-            if let Expr::Field {
-                receiver, name, ..
-            } = callee.as_ref()
+            if let Expr::Field { receiver, name, .. } = callee.as_ref()
                 && let Expr::QualifiedSuper(target, _) = receiver.as_ref()
             {
                 out.push(SuperAccessSite {
@@ -2496,14 +2522,17 @@ fn propagate_constants(classes: &mut [ClassDecl]) {
             }
             let name = field.name.clone();
             let ty = field.ty.clone();
-            let init_expr = classes[class_index].static_init.iter().find_map(|item| match item {
-                InitItem::Field {
-                    name: item_name,
-                    expr,
-                    ..
-                } if *item_name == name => Some(expr.clone()),
-                _ => None,
-            });
+            let init_expr = classes[class_index]
+                .static_init
+                .iter()
+                .find_map(|item| match item {
+                    InitItem::Field {
+                        name: item_name,
+                        expr,
+                        ..
+                    } if *item_name == name => Some(expr.clone()),
+                    _ => None,
+                });
             let value = init_expr.and_then(|expr| {
                 let class = &classes[class_index];
                 let value = eval_class_const_local(&expr, class, classes)?;
@@ -2721,7 +2750,7 @@ fn const_display_local(value: &ConstValue, ty: &JType) -> Option<String> {
         ConstValue::Integer(value) => match ty {
             JType::Boolean => Some(if *value == 0 { "false" } else { "true" }.into()),
             JType::Char => Some(char::from_u32(*value as u32)?.to_string()),
-            JType::Int | JType::Byte | JType::Short => Some((*value as i32).to_string()),
+            JType::Int | JType::Byte | JType::Short => Some((*value).to_string()),
             _ => Some(value.to_string()),
         },
         ConstValue::Long(value) => Some(value.to_string()),
@@ -2744,8 +2773,12 @@ fn eval_local_const(expr: &Expr) -> Option<ConstValue> {
             crate::model::UnaryOp::Minus => match eval_local_const(expr)? {
                 ConstValue::Integer(v) => Some(ConstValue::Integer(v.wrapping_neg())),
                 ConstValue::Long(v) => Some(ConstValue::Long(v.wrapping_neg())),
-                ConstValue::Float(bits) => Some(ConstValue::Float((-f32::from_bits(bits)).to_bits())),
-                ConstValue::Double(bits) => Some(ConstValue::Double((-f64::from_bits(bits)).to_bits())),
+                ConstValue::Float(bits) => {
+                    Some(ConstValue::Float((-f32::from_bits(bits)).to_bits()))
+                }
+                ConstValue::Double(bits) => {
+                    Some(ConstValue::Double((-f64::from_bits(bits)).to_bits()))
+                }
                 other => Some(other),
             },
             crate::model::UnaryOp::BitNot => match eval_local_const(expr)? {
@@ -2782,7 +2815,8 @@ fn eval_local_const(expr: &Expr) -> Option<ConstValue> {
             if let (Some(l), Some(r)) = (const_to_i64_local(&left), const_to_i64_local(&right)) {
                 let l = l as i32;
                 let r = r as i32;
-                let is_long = matches!(left, ConstValue::Long(_)) || matches!(right, ConstValue::Long(_));
+                let is_long =
+                    matches!(left, ConstValue::Long(_)) || matches!(right, ConstValue::Long(_));
                 let value = match op {
                     crate::model::BinOp::Add => l.wrapping_add(r),
                     crate::model::BinOp::Sub => l.wrapping_sub(r),
@@ -2803,7 +2837,17 @@ fn eval_local_const(expr: &Expr) -> Option<ConstValue> {
                     crate::model::BinOp::Ge => i32::from(l >= r),
                     _ => return None,
                 };
-                if is_long && !matches!(op, crate::model::BinOp::Eq | crate::model::BinOp::Ne | crate::model::BinOp::Lt | crate::model::BinOp::Le | crate::model::BinOp::Gt | crate::model::BinOp::Ge) {
+                if is_long
+                    && !matches!(
+                        op,
+                        crate::model::BinOp::Eq
+                            | crate::model::BinOp::Ne
+                            | crate::model::BinOp::Lt
+                            | crate::model::BinOp::Le
+                            | crate::model::BinOp::Gt
+                            | crate::model::BinOp::Ge
+                    )
+                {
                     return Some(ConstValue::Long(i64::from(value)));
                 }
                 return Some(ConstValue::Integer(value));
@@ -2848,10 +2892,7 @@ fn collect_stmt_const_decls_block(block: &Block, out: &mut BTreeMap<String, (JTy
     }
 }
 
-fn collect_stmt_const_decls(
-    statement: &Stmt,
-    out: &mut BTreeMap<String, (JType, ConstValue)>,
-) {
+fn collect_stmt_const_decls(statement: &Stmt, out: &mut BTreeMap<String, (JType, ConstValue)>) {
     match statement {
         Stmt::Block(block) => collect_stmt_const_decls_block(block, out),
         Stmt::LocalVar {
@@ -2923,7 +2964,10 @@ fn collect_stmt_const_decls(
     }
 }
 
-fn compute_class_constants(index: usize, classes: &[ClassDecl]) -> BTreeMap<String, (JType, ConstValue)> {
+fn compute_class_constants(
+    index: usize,
+    classes: &[ClassDecl],
+) -> BTreeMap<String, (JType, ConstValue)> {
     let class = &classes[index];
     let mut result = BTreeMap::new();
     let mut start_owner = None;
@@ -2969,7 +3013,10 @@ fn compute_class_constants(index: usize, classes: &[ClassDecl]) -> BTreeMap<Stri
         if guard > 32 {
             break;
         }
-        let Some(owner) = classes.iter().find(|class| class.internal_name == current_owner) else {
+        let Some(owner) = classes
+            .iter()
+            .find(|class| class.internal_name == current_owner)
+        else {
             break;
         };
         if let Some(method) = find_enclosing_method(owner, &current_name, &current_desc) {
@@ -3034,10 +3081,7 @@ fn compute_class_captures(index: usize, classes: &[ClassDecl]) -> Vec<CaptureVar
             if guard > 32 {
                 break;
             }
-            let Some(position) = classes
-                .iter()
-                .position(|item| item.internal_name == name)
-            else {
+            let Some(position) = classes.iter().position(|item| item.internal_name == name) else {
                 break;
             };
             let outer = &classes[position];
@@ -3063,7 +3107,9 @@ fn compute_class_captures(index: usize, classes: &[ClassDecl]) -> Vec<CaptureVar
     let mut candidates: BTreeMap<String, JType> = BTreeMap::new();
     let mut add_candidate = |name: &str, ty: &JType| {
         if !name.is_empty() {
-            candidates.entry(name.to_string()).or_insert_with(|| ty.clone());
+            candidates
+                .entry(name.to_string())
+                .or_insert_with(|| ty.clone());
         }
     };
     for &position in &extra_ancestors {
@@ -3114,9 +3160,7 @@ fn compute_class_captures(index: usize, classes: &[ClassDecl]) -> Vec<CaptureVar
     let mut names: Vec<String> = Vec::new();
     for other_index in 0..classes.len() {
         let other = &classes[other_index];
-        if other_index != index
-            && !reachable_from_outer(other, &class.internal_name, classes)
-        {
+        if other_index != index && !reachable_from_outer(other, &class.internal_name, classes) {
             continue;
         }
         let mut source_fields: BTreeSet<String> = BTreeSet::new();
@@ -3207,12 +3251,7 @@ fn collect_stmt_local_decls(statement: &Stmt, out: &mut Vec<(String, JType)>) {
             ..
         } => {
             for declaration in declarations {
-                if flags & ACC_FINAL != 0
-                    && declaration
-                        .init
-                        .as_ref()
-                        .is_some_and(is_const_expr)
-                {
+                if flags & ACC_FINAL != 0 && declaration.init.as_ref().is_some_and(is_const_expr) {
                     continue;
                 }
                 let mut declared_ty = ty.clone();

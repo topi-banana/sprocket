@@ -278,7 +278,7 @@ pub fn compile(sources: &[Source], options: &CompileOptions) -> CompileResult {
             let root = program.top_root(&class.internal_name);
             if affected_roots.contains(&root)
                 || helper_names.contains(&class.internal_name)
-                || class.enum_switch_maps.len() > 0
+                || !class.enum_switch_maps.is_empty()
             {
                 let bytes = classfile::compile_class(&program, class, options);
                 compiled.insert(class.internal_name.clone(), bytes);
@@ -318,7 +318,7 @@ fn decode_unicode_escapes(source: &str) -> (String, Vec<u32>) {
     let mut out = String::with_capacity(source.len());
     let mut mapped: Vec<u32> = Vec::with_capacity(source.len() + 1);
     let mut line = 1u32;
-    let mut push_char = |out: &mut String, mapped: &mut Vec<u32>, ch: char, line: u32| {
+    let push_char = |out: &mut String, mapped: &mut Vec<u32>, ch: char, line: u32| {
         out.push(ch);
         for _ in 0..ch.len_utf8() {
             mapped.push(line);
@@ -395,9 +395,7 @@ fn normalize_import_path(dotted: &str, declared: &BTreeMap<String, String>) -> S
         return internal.clone();
     }
     let naive = dotted.replace('.', "/");
-    if crate::jdk_lookup::class_exists(&naive)
-        || declared.values().any(|value| value == &naive)
-    {
+    if crate::jdk_lookup::class_exists(&naive) || declared.values().any(|value| value == &naive) {
         return naive;
     }
     let parts: Vec<&str> = dotted.split('.').collect();

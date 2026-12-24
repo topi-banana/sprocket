@@ -16,10 +16,10 @@ from the compatibility denominator.
 | OpenJDK corpus revision | [`1365c76cd4c6`](https://github.com/openjdk/jdk/tree/1365c76cd4c6deb0b914531f4a23fd5e31460ac0/test/langtools/tools/javac) |
 | JDK | openjdk version "27.0.1.1" 2026-11-17 |
 | `.java` files scanned | 5685 |
-| OpenJDK `javac` compiled | 2450 |
-| `sprocket-javac` compiled | 710 (28.98%) |
+| OpenJDK `javac` compiled | 2451 |
+| `sprocket-javac` compiled | 710 (28.97%) |
 | **Byte-for-byte identical** | **383 (15.63%)** |
-| Latest run | 2026-12-24T10:09:11Z · `3532444bb5f0` |
+| Latest run | 2026-12-24T14:15:52Z · `69bb92fd8b89` |
 
 ## Outcomes
 
@@ -28,7 +28,7 @@ from the compatibility denominator.
 | Byte-for-byte identical | 383 |
 | Class bytes differ | 327 |
 | Class set differs | 0 |
-| Compile failed | 1739 |
+| Compile failed | 1740 |
 | Compiler crash | 0 |
 | Compiler timeout | 1 |
 
@@ -38,7 +38,7 @@ Rates use the OpenJDK-compiled file count as the denominator:
 - **Compatibility** — every emitted class file matches OpenJDK `javac` byte-for-byte.
 
 Full details and failure samples are recorded in `compat/latest.json`; history is
-stored in `compat/history.jsonl` (4 recorded run(s)).
+stored in `compat/history.jsonl` (5 recorded run(s)).
 
 <details>
 <summary>Byte-identical files (383)</summary>

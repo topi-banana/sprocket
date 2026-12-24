@@ -1,5 +1,5 @@
 {
-  "commit": "3532444bb5f0122e1ef4353e0bfc008ad8729f3a952722746c634ff3df5be579",
+  "commit": "69bb92fd8b89cc0898d9d84e9c61d48f4b85fdabf4551bf11da45dec7c727468",
   "compatible_files": [
     "4980495/static/p1/A1.java",
     "4980495/static/p2/A2.java",
@@ -532,7 +532,7 @@
       "outcome": "compile_failed"
     }
   ],
-  "generated_at": "2026-12-24T10:09:11Z",
+  "generated_at": "2026-12-24T14:15:52Z",
   "jdk": {
     "version": "openjdk version \"27.0.1.1\" 2026-11-17"
   },
@@ -550,18 +550,18 @@
   "schema_version": 1,
   "summary": {
     "builtin_compiled": 710,
-    "compatibility_rate": 0.156327,
+    "compatibility_rate": 0.156263,
     "compatible": 383,
-    "compile_rate": 0.289796,
+    "compile_rate": 0.289678,
     "outcomes": {
       "class_bytes_mismatch": 327,
       "class_set_mismatch": 0,
       "compatible": 383,
-      "compile_failed": 1739,
+      "compile_failed": 1740,
       "compiler_crash": 0,
       "compiler_timeout": 1
     },
-    "reference_compiled": 2450,
+    "reference_compiled": 2451,
     "total_files": 5685
   }
 }

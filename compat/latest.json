@@ -1,5 +1,5 @@
 {
-  "commit": "77ce7388755100c67c6aa70df1357e96b97992f8d154cc53de84b0188d319e59",
+  "commit": "21ae6e4764d6bbe76e6490e0c7bd8b60d2ab6192401ed56a19d150d94eaa2802",
   "compatible_files": [
     "4980495/static/p1/A1.java",
     "4980495/static/p2/A2.java",
@@ -532,7 +532,7 @@
       "outcome": "compile_failed"
     }
   ],
-  "generated_at": "2026-12-24T06:58:19Z",
+  "generated_at": "2026-12-24T08:41:27Z",
   "jdk": {
     "version": "openjdk version \"27.0.1.1\" 2026-11-17"
   },

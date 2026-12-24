@@ -179,21 +179,28 @@ jobs:
           - runner: ubuntu-24.04
             os: linux
             arch: x86_64
+            distribution: corretto
           - runner: ubuntu-24.04-arm
             os: linux
             arch: aarch64
+            distribution: corretto
           - runner: macos-15-intel
             os: macos
             arch: x86_64
+            distribution: corretto
           - runner: macos-15
             os: macos
             arch: aarch64
+            distribution: corretto
           - runner: windows-2025
             os: windows
             arch: x86_64
+            distribution: corretto
           - runner: windows-11-arm
             os: windows
             arch: aarch64
+            # Corretto has no Windows ARM64 builds
+            distribution: zulu
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -207,7 +214,7 @@ jobs:
           tool: cargo-hack,cargo-nextest
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
-          distribution: temurin
+          distribution: ${{ matrix.distribution }}
           java-version: "21"
       - name: Run nextest for every feature and target
         run: cargo hack --each-feature --workspace nextest run --all-targets --no-tests=pass

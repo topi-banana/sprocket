@@ -229,6 +229,9 @@ fn scan_number(src: &str, pos: &mut usize) -> SyntaxKind {
     if floating {
         return scan_float_suffix(bytes, pos);
     }
+    if *pos < len && matches!(bytes[*pos], b'f' | b'F' | b'd' | b'D') {
+        return scan_float_suffix(bytes, pos);
+    }
     scan_integer_suffix(bytes, pos)
 }
 

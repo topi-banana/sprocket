@@ -164,6 +164,12 @@ impl ConstantPool {
             Some(CpEntry::NameAndType(name_index, descriptor_index));
     }
 
+    pub(crate) fn name_and_type(&mut self, name: &str, descriptor: &str) -> u16 {
+        let index = self.ensure_name_and_type_slot(name, descriptor);
+        self.fill_name_and_type(name, descriptor, index);
+        index
+    }
+
     pub(crate) fn fieldref(&mut self, owner: &str, name: &str, descriptor: &str) -> u16 {
         let key = (owner.into(), name.into(), descriptor.into());
         if let Some(index) = self.fieldref_map.get(&key) {
@@ -251,6 +257,14 @@ impl ConstantPool {
         self.entries[(index - 1) as usize] =
             Some(CpEntry::InvokeDynamic(bootstrap_index, nat_index));
         index
+    }
+
+    pub(crate) fn existing_class_index(&self, name: &str) -> Option<u16> {
+        self.class_map.get(name).copied()
+    }
+
+    pub(crate) fn class_names(&self) -> Vec<&str> {
+        self.class_map.keys().map(String::as_str).collect()
     }
 
     pub(crate) fn write(&self, out: &mut Vec<u8>) {

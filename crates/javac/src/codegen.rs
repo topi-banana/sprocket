@@ -1,13 +1,14 @@
 use alloc::boxed::Box;
+use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use crate::model::{
     ACC_STATIC, AssignOp, BinOp, Block, ClassDecl, ConstValue, Expr, InitItem, JType, MethodDecl,
-    Stmt, UnaryOp,
+    Stmt, UnaryOp, jtype_from_descriptor, jtypes_from_descriptor, resolve_type_name,
 };
 use crate::pool::ConstantPool;
-use crate::program::{FieldInfo, MethodInfo, Program};
+use crate::program::{FieldInfo, MethodInfo, Program, is_subtype, simple_assignable};
 
 /// Verification type used for stack maps and stack tracking.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,6 +78,16 @@ pub(crate) struct CompiledMethod {
     pub frames: Vec<StackMapFrame>,
     pub param_names: Vec<String>,
     pub initial_locals: Vec<VType>,
+    pub signature: Option<String>,
+    pub throws: Vec<String>,
+    pub annotations: Vec<crate::model::AnnotationDecl>,
+    pub invisible_annotations: Vec<crate::model::AnnotationDecl>,
+    pub deprecated: bool,
+    pub annotation_default: Option<crate::model::AnnotationValue>,
+    pub param_synthetic: Vec<bool>,
+    pub param_synthetic_flags: Vec<u16>,
+    pub param_flags: Vec<u16>,
+    pub exception_table: Vec<(u16, u16, u16, u16)>,
 }
 
 #[derive(Debug, Clone)]
@@ -103,9 +114,167 @@ struct Fixup {
     label: usize,
 }
 
+#[derive(Debug, Clone)]
+struct SwitchFixup {
+    position: usize,
+    switch_pc: u32,
+    label: usize,
+}
+
 struct LoopContext {
     break_label: usize,
-    continue_label: usize,
+    continue_label: Option<usize>,
+}
+
+#[derive(Debug, Clone)]
+struct PendingHandler {
+    start: usize,
+    end: usize,
+    handler: usize,
+    catch_index: u16,
+}
+
+fn external_method_info(
+    owner: &str,
+    name: &str,
+    arg_types: &[JType],
+    force_static: bool,
+) -> Option<MethodInfo> {
+    let descriptor_args: String = arg_types.iter().map(JType::descriptor).collect();
+    let sig = if let Some(sig) = crate::jdk_lookup::find_method_exact(owner, name, &descriptor_args)
+    {
+        sig
+    } else if let Some(sig) = crate::jdk_lookup::methods_named(owner, name).find(|sig| {
+        let params = jtypes_from_descriptor(sig.params);
+        params.len() == arg_types.len()
+            && params
+                .iter()
+                .zip(arg_types)
+                .all(|(param, arg)| simple_assignable(arg, param))
+    }) {
+        sig
+    } else if let Some(sig) = crate::jdk_lookup::methods_named(owner, name)
+        .find(|sig| jtypes_from_descriptor(sig.params).len() == arg_types.len())
+    {
+        sig
+    } else {
+        let mut candidates = crate::jdk_lookup::methods_named(owner, name).filter(|sig| {
+            let params = jtypes_from_descriptor(sig.params);
+            !params.is_empty()
+                && matches!(params.last(), Some(JType::Array(_)))
+                && params.len() - 1 <= arg_types.len()
+        });
+        let first = candidates.next()?;
+        if candidates.next().is_some() {
+            return None;
+        }
+        first
+    };
+    let params = jtypes_from_descriptor(sig.params);
+    let return_ty = jtype_from_descriptor(sig.ret);
+    let mut flags = 0u16;
+    if matches!(params.last(), Some(JType::Array(_))) && params.len() != arg_types.len() {
+        flags |= crate::model::ACC_VARARGS;
+    }
+    if sig.is_interface {
+        flags |= crate::model::ACC_INTERFACE;
+    }
+    if force_static {
+        flags |= ACC_STATIC;
+    }
+    Some(MethodInfo {
+        owner: owner.to_string(),
+        name: name.to_string(),
+        descriptor: format!("({}){}", sig.params, sig.ret),
+        flags,
+        return_ty,
+        params,
+        is_constructor: false,
+    })
+}
+
+fn jdk_constant_field(owner: &str, name: &str) -> Option<(JType, ConstValue)> {
+    match (owner, name) {
+        ("java/lang/Math", "PI") => Some((
+            JType::Double,
+            ConstValue::Double(core::f64::consts::PI.to_bits()),
+        )),
+        ("java/lang/Math", "E") => Some((
+            JType::Double,
+            ConstValue::Double(core::f64::consts::E.to_bits()),
+        )),
+        ("java/lang/Integer", "MAX_VALUE") => Some((JType::Int, ConstValue::Integer(i32::MAX))),
+        ("java/lang/Integer", "MIN_VALUE") => Some((JType::Int, ConstValue::Integer(i32::MIN))),
+        ("java/lang/Integer", "SIZE") => Some((JType::Int, ConstValue::Integer(32))),
+        ("java/lang/Integer", "BYTES") => Some((JType::Int, ConstValue::Integer(4))),
+        ("java/lang/Long", "MAX_VALUE") => Some((JType::Long, ConstValue::Long(i64::MAX))),
+        ("java/lang/Long", "MIN_VALUE") => Some((JType::Long, ConstValue::Long(i64::MIN))),
+        ("java/lang/Long", "SIZE") => Some((JType::Int, ConstValue::Integer(64))),
+        ("java/lang/Long", "BYTES") => Some((JType::Int, ConstValue::Integer(8))),
+        ("java/lang/Short", "MAX_VALUE") => Some((JType::Short, ConstValue::Integer(32767))),
+        ("java/lang/Short", "MIN_VALUE") => Some((JType::Short, ConstValue::Integer(-32768))),
+        ("java/lang/Short", "SIZE") => Some((JType::Int, ConstValue::Integer(16))),
+        ("java/lang/Short", "BYTES") => Some((JType::Int, ConstValue::Integer(2))),
+        ("java/lang/Byte", "MAX_VALUE") => Some((JType::Byte, ConstValue::Integer(127))),
+        ("java/lang/Byte", "MIN_VALUE") => Some((JType::Byte, ConstValue::Integer(-128))),
+        ("java/lang/Byte", "SIZE") => Some((JType::Int, ConstValue::Integer(8))),
+        ("java/lang/Byte", "BYTES") => Some((JType::Int, ConstValue::Integer(1))),
+        ("java/lang/Character", "MAX_VALUE") => Some((JType::Char, ConstValue::Integer(65535))),
+        ("java/lang/Character", "MIN_VALUE") => Some((JType::Char, ConstValue::Integer(0))),
+        ("java/lang/Character", "SIZE") => Some((JType::Int, ConstValue::Integer(16))),
+        ("java/lang/Character", "BYTES") => Some((JType::Int, ConstValue::Integer(2))),
+        ("java/lang/Float", "MAX_VALUE") => {
+            Some((JType::Float, ConstValue::Float(f32::MAX.to_bits())))
+        }
+        ("java/lang/Float", "MIN_VALUE") => {
+            Some((JType::Float, ConstValue::Float(f32::from_bits(1).to_bits())))
+        }
+        ("java/lang/Float", "NaN") => Some((JType::Float, ConstValue::Float(f32::NAN.to_bits()))),
+        ("java/lang/Float", "POSITIVE_INFINITY") => {
+            Some((JType::Float, ConstValue::Float(f32::INFINITY.to_bits())))
+        }
+        ("java/lang/Float", "NEGATIVE_INFINITY") => {
+            Some((JType::Float, ConstValue::Float(f32::NEG_INFINITY.to_bits())))
+        }
+        ("java/lang/Double", "MAX_VALUE") => {
+            Some((JType::Double, ConstValue::Double(f64::MAX.to_bits())))
+        }
+        ("java/lang/Double", "MIN_VALUE") => Some((
+            JType::Double,
+            ConstValue::Double(f64::from_bits(1).to_bits()),
+        )),
+        ("java/lang/Double", "NaN") => {
+            Some((JType::Double, ConstValue::Double(f64::NAN.to_bits())))
+        }
+        ("java/lang/Double", "POSITIVE_INFINITY") => {
+            Some((JType::Double, ConstValue::Double(f64::INFINITY.to_bits())))
+        }
+        ("java/lang/Double", "NEGATIVE_INFINITY") => Some((
+            JType::Double,
+            ConstValue::Double(f64::NEG_INFINITY.to_bits()),
+        )),
+        _ => None,
+    }
+}
+
+fn external_field_info(owner: &str, name: &str, is_static: bool) -> Option<FieldInfo> {
+    if let Some((ty, constant)) = jdk_constant_field(owner, name) {
+        return Some(FieldInfo {
+            owner: owner.to_string(),
+            name: name.to_string(),
+            ty,
+            flags: ACC_STATIC | 0x0010,
+            constant: Some(constant),
+        });
+    }
+    let sig = crate::jdk_lookup::find_field(owner, name)?;
+    Some(FieldInfo {
+        owner: owner.to_string(),
+        name: name.to_string(),
+        ty: jtype_from_descriptor(sig.desc),
+        flags: if is_static { ACC_STATIC } else { 0 },
+        constant: None,
+    })
 }
 
 pub(crate) struct MethodGen<'a> {
@@ -117,6 +286,7 @@ pub(crate) struct MethodGen<'a> {
     code: Vec<u8>,
     labels: Vec<LabelInfo>,
     fixups: Vec<Fixup>,
+    switch_fixups: Vec<SwitchFixup>,
     lines: Vec<(u32, u32)>,
     pending_line: Option<u32>,
     last_line: Option<u32>,
@@ -129,6 +299,7 @@ pub(crate) struct MethodGen<'a> {
     reachable: bool,
     loops: Vec<LoopContext>,
     local_visibility_floor: usize,
+    pending_handlers: Vec<PendingHandler>,
 }
 
 impl<'a> MethodGen<'a> {
@@ -148,6 +319,7 @@ impl<'a> MethodGen<'a> {
             code: Vec::new(),
             labels: Vec::new(),
             fixups: Vec::new(),
+            switch_fixups: Vec::new(),
             lines: Vec::new(),
             pending_line: None,
             last_line: None,
@@ -160,6 +332,7 @@ impl<'a> MethodGen<'a> {
             reachable: true,
             loops: Vec::new(),
             local_visibility_floor: 0,
+            pending_handlers: Vec::new(),
         };
         generator.emit_method();
         generator.finish()
@@ -263,6 +436,18 @@ impl<'a> MethodGen<'a> {
         self.sync_stack_height();
     }
 
+    fn place_handler_label(&mut self, label: usize, stack: Vec<VType>) {
+        let pc = self.code.len() as u32;
+        let info = &mut self.labels[label];
+        info.offset = Some(pc);
+        info.referenced = true;
+        info.frame_stack = Some(stack.clone());
+        info.expected_stack = Some(stack.clone());
+        self.stack = stack;
+        self.reachable = true;
+        self.sync_stack_height();
+    }
+
     fn emit_branch(&mut self, opcode: u8, label: usize) {
         let stack_after = self.stack.clone();
         self.reference_label(label, stack_after);
@@ -328,6 +513,14 @@ impl<'a> MethodGen<'a> {
         }
     }
 
+    fn allocate_fresh_slot(&mut self, size: u16) -> u16 {
+        let slot = self.max_locals;
+        if slot + size > self.max_locals {
+            self.max_locals = slot + size;
+        }
+        slot
+    }
+
     fn declare_local(&mut self, name: &str, ty: JType, slot: u16, start: u32) {
         let index = self.locals.len();
         self.locals.push(LocalVarInfo {
@@ -384,7 +577,11 @@ impl<'a> MethodGen<'a> {
             next_slot += size;
         }
         self.max_locals = next_slot;
-        if self.method.is_constructor {
+        if let Some(bridge) = self.method.bridge.clone() {
+            self.emit_bridge(&bridge);
+        } else if self.method.enum_synthetic != 0 {
+            self.emit_enum_synthetic(self.method.enum_synthetic);
+        } else if self.method.is_constructor {
             self.emit_constructor();
         } else if self.method.name == "<clinit>" {
             self.emit_clinit();
@@ -401,6 +598,298 @@ impl<'a> MethodGen<'a> {
         self.end_all_locals();
     }
 
+    fn emit_enum_synthetic(&mut self, kind: u8) {
+        let class_name = self.class.internal_name.clone();
+        let array_descriptor = format!("[L{class_name};");
+        self.set_line(self.class.line);
+        match kind {
+            1 => {
+                let field = self
+                    .pool
+                    .fieldref(&class_name, "$VALUES", &array_descriptor);
+                self.emit_u2(0xb2, field);
+                self.push_stack(VType::Object(array_descriptor.clone()));
+                let clone = self
+                    .pool
+                    .methodref(&array_descriptor, "clone", "()Ljava/lang/Object;");
+                self.pop_stack();
+                self.emit_u2(0xb6, clone);
+                self.push_stack(VType::Object("java/lang/Object".into()));
+                let class_index = self.pool.class(&array_descriptor);
+                self.pop_stack();
+                self.emit_u2(0xc0, class_index);
+                self.push_stack(VType::Object(array_descriptor.clone()));
+                self.emit_op(0xb0);
+                self.reachable = false;
+            }
+            2 => {
+                let class_index = self.pool.class(&class_name);
+                self.emit_ldc(class_index);
+                self.push_stack(VType::Object("java/lang/Class".into()));
+                let string_ty = JType::Object("java/lang/String".into());
+                self.emit_load(&string_ty, 0);
+                let method = self.pool.methodref(
+                    "java/lang/Enum",
+                    "valueOf",
+                    "(Ljava/lang/Class;Ljava/lang/String;)Ljava/lang/Enum;",
+                );
+                self.pop_stack();
+                self.pop_stack();
+                self.emit_u2(0xb8, method);
+                self.push_stack(VType::Object("java/lang/Enum".into()));
+                self.pop_stack();
+                let class_index = self.pool.class(&class_name);
+                self.emit_u2(0xc0, class_index);
+                self.push_stack(VType::Object(class_name.clone()));
+                self.emit_op(0xb0);
+                self.reachable = false;
+            }
+            _ => {
+                let count = self.class.enum_constants.len();
+                self.emit_int(count as i32);
+                self.pop_stack();
+                let class_index = self.pool.class(&class_name);
+                self.emit_u2(0xbd, class_index);
+                self.push_stack(VType::Object(array_descriptor.clone()));
+                for (ordinal, constant) in self.class.enum_constants.iter().enumerate() {
+                    self.emit_op(0x59);
+                    self.push_stack(VType::Object(array_descriptor.clone()));
+                    self.emit_int(ordinal as i32);
+                    let descriptor = format!("L{class_name};");
+                    let field = self.pool.fieldref(&class_name, &constant.name, &descriptor);
+                    self.emit_u2(0xb2, field);
+                    self.push_stack(VType::Object(class_name.clone()));
+                    self.pop_stack();
+                    self.pop_stack();
+                    self.pop_stack();
+                    self.emit_op(0x53);
+                }
+                self.emit_op(0xb0);
+                self.reachable = false;
+            }
+        }
+    }
+
+    fn emit_bridge(&mut self, bridge: &crate::model::BridgeInfo) {
+        self.set_line(self.class.line);
+        self.emit_op(0x2a);
+        self.push_stack(VType::Object(self.class.internal_name.clone()));
+        let mut slot = 1u16;
+        for (index, param) in self.method.params.iter().enumerate() {
+            self.emit_load(&param.ty, slot);
+            slot += param.ty.slots();
+            if let Some(target_ty) = bridge.target_params.get(index) {
+                if target_ty != &param.ty
+                    && target_ty.is_reference()
+                    && param.ty.is_reference()
+                    && !is_subtype(&param.ty, target_ty, &self.program.classes)
+                {
+                    let target = match target_ty {
+                        JType::Object(name) => name.clone(),
+                        other => other.descriptor(),
+                    };
+                    let class_index = self.pool.class(&target);
+                    self.pop_stack();
+                    self.emit_u2(0xc0, class_index);
+                    self.push_stack(VType::from_jtype(target_ty));
+                }
+            }
+        }
+        let is_interface = self.class.flags & crate::model::ACC_INTERFACE != 0;
+        let methodref = if is_interface {
+            self.pool.interface_methodref(
+                &bridge.target_owner,
+                &bridge.target_name,
+                &bridge.target_desc,
+            )
+        } else {
+            self.pool.methodref(
+                &bridge.target_owner,
+                &bridge.target_name,
+                &bridge.target_desc,
+            )
+        };
+        for _ in 0..=self.method.params.len() {
+            self.pop_stack();
+        }
+        if is_interface {
+            self.emit_u2(0xb9, methodref);
+            let count = 1u16
+                + self
+                    .method
+                    .params
+                    .iter()
+                    .map(|param| param.ty.slots())
+                    .sum::<u16>();
+            self.code.push(count as u8);
+            self.code.push(0);
+        } else {
+            let opcode = if bridge.is_special { 0xb7 } else { 0xb6 };
+            self.emit_u2(opcode, methodref);
+        }
+        if self.method.return_ty != JType::Void {
+            self.push_stack(VType::from_jtype(&bridge.target_return_ty));
+            if let Some(cast_ty) = &bridge.return_cast {
+                let target = match cast_ty {
+                    JType::Object(name) => name.clone(),
+                    other => other.descriptor(),
+                };
+                let class_index = self.pool.class(&target);
+                self.pop_stack();
+                self.emit_u2(0xc0, class_index);
+                self.push_stack(VType::from_jtype(cast_ty));
+            }
+        }
+        let return_opcode = return_opcode(&self.method.return_ty);
+        self.emit_op(return_opcode);
+        self.reachable = false;
+    }
+
+    fn emit_resource_close(&mut self, ty: &JType, slot: u16) {
+        let owner = match ty {
+            JType::Object(name) => name.clone(),
+            other => other.descriptor(),
+        };
+        let interface_owner = self
+            .program
+            .class_by_internal(&owner)
+            .is_some_and(|class| class.flags & crate::model::ACC_INTERFACE != 0)
+            || external_method_info(&owner, "close", &[], false)
+                .is_some_and(|info| info.flags & crate::model::ACC_INTERFACE != 0);
+        self.emit_load(ty, slot);
+        self.pop_stack();
+        if interface_owner {
+            let methodref = self.pool.interface_methodref(&owner, "close", "()V");
+            self.emit_u2(0xb9, methodref);
+            self.code.push(1);
+            self.code.push(0);
+        } else {
+            let methodref = self.pool.methodref(&owner, "close", "()V");
+            self.emit_u2(0xb6, methodref);
+        }
+    }
+
+    fn emit_twr(&mut self, resources: &[crate::model::ResourceDecl], body: &Block) {
+        let Some(resource) = resources.first() else {
+            self.emit_block(body);
+            return;
+        };
+        self.push_scope();
+        let ty = resource
+            .ty
+            .clone()
+            .or_else(|| resource.init.as_ref().map(|expr| self.expr_type(expr)))
+            .unwrap_or(JType::Object("java/lang/Object".into()));
+        let Some(init) = &resource.init else {
+            self.emit_block(body);
+            self.pop_scope();
+            return;
+        };
+        self.set_line(resource.line);
+        self.emit_expr_as(init, &ty);
+        let resource_slot = self.allocate_slot(ty.slots());
+        self.emit_store(&ty, resource_slot);
+        let start = self.code.len() as u32;
+        self.declare_local(
+            resource.name.as_deref().unwrap_or(""),
+            ty.clone(),
+            resource_slot,
+            start,
+        );
+        let needs_null_check = !matches!(init, Expr::New { .. });
+        let start_label = self.new_label();
+        let end_try_label = self.new_label();
+        let end_label = self.new_label();
+        self.place_label(start_label);
+        if resources.len() > 1 {
+            self.emit_twr(&resources[1..], body);
+        } else {
+            self.emit_block(body);
+        }
+        self.place_label(end_try_label);
+        if self.reachable {
+            self.set_line(body.closing_line);
+            if needs_null_check {
+                self.emit_load(&ty, resource_slot);
+                self.pop_stack();
+                self.emit_branch(0xc6, end_label);
+            }
+            self.emit_resource_close(&ty, resource_slot);
+            self.emit_goto(end_label);
+        }
+        let throwable_ty = JType::Object("java/lang/Throwable".into());
+        let primary_handler = self.new_label();
+        if !self.labels[primary_handler].referenced {
+            self.place_handler_label(
+                primary_handler,
+                alloc::vec![VType::Object("java/lang/Throwable".into())],
+            );
+            let throwable_class = self.pool.class("java/lang/Throwable");
+            self.set_line(resource.line);
+            self.push_scope();
+            let primary_slot = self.allocate_slot(1);
+            self.emit_store(&throwable_ty, primary_slot);
+            let start_pc = self.code.len() as u32;
+            self.declare_local("", throwable_ty.clone(), primary_slot, start_pc);
+            let rethrow_label = self.new_label();
+            if needs_null_check {
+                self.emit_load(&ty, resource_slot);
+                self.pop_stack();
+                self.emit_branch(0xc6, rethrow_label);
+            }
+            let close_start = self.new_label();
+            self.place_label(close_start);
+            self.emit_resource_close(&ty, resource_slot);
+            let close_end = self.new_label();
+            self.place_label(close_end);
+            self.emit_goto(rethrow_label);
+            let suppressed_handler = self.new_label();
+            self.place_handler_label(
+                suppressed_handler,
+                alloc::vec![VType::Object("java/lang/Throwable".into())],
+            );
+            let suppressed_slot = {
+                self.push_scope();
+                let slot = self.allocate_slot(1);
+                self.emit_store(&throwable_ty, slot);
+                let start_pc = self.code.len() as u32;
+                self.declare_local("", throwable_ty.clone(), slot, start_pc);
+                slot
+            };
+            self.emit_load(&throwable_ty, primary_slot);
+            self.emit_load(&throwable_ty, suppressed_slot);
+            self.pop_stack();
+            self.pop_stack();
+            let add_suppressed = self.pool.methodref(
+                "java/lang/Throwable",
+                "addSuppressed",
+                "(Ljava/lang/Throwable;)V",
+            );
+            self.emit_u2(0xb6, add_suppressed);
+            self.pop_scope();
+            self.place_label(rethrow_label);
+            self.emit_load(&throwable_ty, primary_slot);
+            self.pop_stack();
+            self.emit_op(0xbf);
+            self.reachable = false;
+            self.pop_scope();
+            self.pending_handlers.push(PendingHandler {
+                start: start_label,
+                end: end_try_label,
+                handler: primary_handler,
+                catch_index: throwable_class,
+            });
+            self.pending_handlers.push(PendingHandler {
+                start: close_start,
+                end: close_end,
+                handler: suppressed_handler,
+                catch_index: throwable_class,
+            });
+        }
+        self.pop_scope();
+        self.place_label(end_label);
+    }
+
     fn emit_constructor(&mut self) {
         let body = self.method.body.clone().unwrap_or(Block {
             statements: Vec::new(),
@@ -412,6 +901,9 @@ impl<'a> MethodGen<'a> {
         if let Some(first) = statements.first()
             && let Some((is_this, args)) = constructor_call(first)
         {
+            if !is_this && self.class.outer_field.is_some() {
+                self.emit_outer_prologue();
+            }
             // Emit explicit super(...) / this(...) at the call line.
             self.set_line(first_line(first));
             self.emit_op(0x2a); // aload_0
@@ -421,15 +913,42 @@ impl<'a> MethodGen<'a> {
             } else {
                 self.class.super_name.clone()
             };
-            let arg_types: Vec<JType> = args.iter().map(|arg| self.expr_type(arg)).collect();
-            let method_info = self.program.resolve_constructor(&target_owner, &arg_types);
+            let target_outer_ty = self
+                .program
+                .class_by_internal(&target_owner)
+                .and_then(|class| class.outer_field.as_ref().and_then(|_| class.outer.clone()));
+            let mut arg_types: Vec<JType> = args.iter().map(|arg| self.expr_type(arg)).collect();
+            if let Some(outer_ty) = &target_outer_ty {
+                arg_types.insert(0, JType::Object(outer_ty.clone()));
+                let current_outer = self
+                    .program
+                    .class_by_internal(&self.class.internal_name)
+                    .filter(|class| class.outer_field.is_some())
+                    .and_then(|class| class.outer.clone());
+                if let Some(current_outer) = current_outer {
+                    self.emit_load(&JType::Object(current_outer), 1);
+                } else if let Some(outer) = &self.class.outer {
+                    let _ = self.emit_enclosing_instance(outer);
+                }
+            }
+            let method_info = self
+                .program
+                .resolve_constructor(&target_owner, &arg_types)
+                .or_else(|| external_method_info(&target_owner, "<init>", &arg_types, false));
             let descriptor = method_info.as_ref().map_or_else(
                 || make_ctor_descriptor(&arg_types),
                 |info| info.descriptor.clone(),
             );
-            self.emit_arguments(args, method_info.as_ref().map(|m| m.params.as_slice()));
+            let user_params = method_info.as_ref().map(|m| {
+                if target_outer_ty.is_some() && !m.params.is_empty() {
+                    &m.params[1..]
+                } else {
+                    &m.params[..]
+                }
+            });
+            self.emit_arguments(args, user_params);
             let methodref = self.pool.methodref(&target_owner, "<init>", &descriptor);
-            for _ in 0..=args.len() {
+            for _ in 0..=arg_types.len() {
                 self.pop_stack();
             }
             self.emit_u2(0xb7, methodref);
@@ -442,13 +961,61 @@ impl<'a> MethodGen<'a> {
             }
         }
         if !explicit_call_emitted {
+            if self.class.outer_field.is_some() {
+                self.emit_outer_prologue();
+            }
             self.set_line(self.method.line);
-            self.emit_op(0x2a); // aload_0
-            self.push_stack(VType::Object(self.class.internal_name.clone()));
-            self.emit_arguments(&[], None);
-            let methodref = self.pool.methodref(&self.class.super_name, "<init>", "()V");
-            self.pop_stack();
-            self.emit_u2(0xb7, methodref);
+            if self.class.flags & crate::model::ACC_ENUM != 0 {
+                self.emit_op(0x2a); // aload_0
+                self.push_stack(VType::Object(self.class.internal_name.clone()));
+                let string_ty = JType::Object("java/lang/String".into());
+                self.emit_load(&string_ty, 1);
+                self.emit_load(&JType::Int, 2);
+                let methodref =
+                    self.pool
+                        .methodref("java/lang/Enum", "<init>", "(Ljava/lang/String;I)V");
+                self.pop_stack();
+                self.pop_stack();
+                self.pop_stack();
+                self.emit_u2(0xb7, methodref);
+            } else {
+                self.emit_op(0x2a); // aload_0
+                self.push_stack(VType::Object(self.class.internal_name.clone()));
+                let super_outer_ty = self
+                    .program
+                    .class_by_internal(&self.class.super_name)
+                    .and_then(|class| class.outer_field.as_ref().and_then(|_| class.outer.clone()));
+                if let Some(super_outer) = super_outer_ty {
+                    let current_outer = self
+                        .program
+                        .class_by_internal(&self.class.internal_name)
+                        .filter(|class| class.outer_field.is_some())
+                        .and_then(|class| class.outer.clone());
+                    if let Some(current_outer) = current_outer {
+                        self.emit_load(&JType::Object(current_outer), 1);
+                    } else if let Some(outer) = &self.class.outer {
+                        let _ = self.emit_enclosing_instance(outer);
+                    }
+                    let descriptor = self
+                        .program
+                        .resolve_constructor(&self.class.super_name, &[JType::Object(super_outer)])
+                        .map_or_else(
+                            || format!("(L{};)V", self.class.super_name),
+                            |info| info.descriptor,
+                        );
+                    let methodref =
+                        self.pool
+                            .methodref(&self.class.super_name, "<init>", &descriptor);
+                    self.pop_stack();
+                    self.pop_stack();
+                    self.emit_u2(0xb7, methodref);
+                } else {
+                    self.emit_arguments(&[], None);
+                    let methodref = self.pool.methodref(&self.class.super_name, "<init>", "()V");
+                    self.pop_stack();
+                    self.emit_u2(0xb7, methodref);
+                }
+            }
         }
         // Instance field initializers and initializer blocks are not in the
         // constructor parameter scope.
@@ -467,7 +1034,7 @@ impl<'a> MethodGen<'a> {
     fn emit_constructor_body(&mut self, statements: &[Stmt], closing_line: u32) {
         self.emit_statements_no_scope(statements);
         if self.reachable {
-            if !self.method.synthetic_default {
+            if !self.method.synthetic_default || self.class.outer_field.is_some() {
                 self.set_line(closing_line);
             }
             self.emit_op(0xb1);
@@ -476,8 +1043,100 @@ impl<'a> MethodGen<'a> {
     }
 
     fn emit_clinit(&mut self) {
+        if self.class.has_assertions {
+            self.set_line(self.class.line);
+            let class_index = self.pool.class(&self.class.internal_name);
+            self.emit_ldc(class_index);
+            self.push_stack(VType::Object("java/lang/Class".into()));
+            let desired = self
+                .pool
+                .methodref("java/lang/Class", "desiredAssertionStatus", "()Z");
+            self.pop_stack();
+            self.emit_u2(0xb6, desired);
+            self.push_stack(VType::Int);
+            self.pop_stack();
+            let false_label = self.new_label();
+            let put_label = self.new_label();
+            self.emit_branch(0x9a, false_label);
+            self.emit_op(0x04);
+            self.push_stack(VType::Int);
+            self.emit_goto(put_label);
+            self.place_label(false_label);
+            self.emit_op(0x03);
+            self.push_stack(VType::Int);
+            self.place_label(put_label);
+            let field = self
+                .pool
+                .fieldref(&self.class.internal_name, "$assertionsDisabled", "Z");
+            self.pop_stack();
+            self.emit_u2(0xb3, field);
+        }
+        let is_enum = self.class.flags & crate::model::ACC_ENUM != 0;
+        if is_enum {
+            let class_name = self.class.internal_name.clone();
+            let enum_ty = JType::Object(class_name.clone());
+            let string_ty = JType::Object("java/lang/String".into());
+            let constants = self.class.enum_constants.clone();
+            for (ordinal, constant) in constants.iter().enumerate() {
+                self.set_line(constant.line);
+                let class_index = self.pool.class(&class_name);
+                self.emit_u2(0xbb, class_index);
+                self.push_stack(VType::Object(class_name.clone()));
+                self.emit_op(0x59);
+                self.push_stack(VType::Object(class_name.clone()));
+                let name_index = self.pool.string(&constant.name);
+                self.emit_ldc(name_index);
+                self.push_stack(VType::Object("java/lang/String".into()));
+                self.emit_int(ordinal as i32);
+                let mut arg_types = alloc::vec![string_ty.clone(), JType::Int];
+                arg_types.extend(constant.args.iter().map(|arg| self.expr_type(arg)));
+                let ctor = self.program.resolve_constructor(&class_name, &arg_types);
+                let descriptor = ctor.as_ref().map_or_else(
+                    || make_ctor_descriptor(&arg_types),
+                    |info| info.descriptor.clone(),
+                );
+                let user_params = ctor.as_ref().map(|info| {
+                    if info.params.len() >= 2 {
+                        &info.params[2..]
+                    } else {
+                        &info.params[..]
+                    }
+                });
+                self.emit_arguments(&constant.args, user_params);
+                let methodref = self.pool.methodref(&class_name, "<init>", &descriptor);
+                for _ in 0..=arg_types.len() {
+                    self.pop_stack();
+                }
+                self.emit_u2(0xb7, methodref);
+                if let Some(top) = self.stack.last_mut() {
+                    *top = VType::Object(class_name.clone());
+                }
+                let field_descriptor = format!("L{class_name};");
+                let field = self
+                    .pool
+                    .fieldref(&class_name, &constant.name, &field_descriptor);
+                self.pop_stack();
+                self.emit_u2(0xb3, field);
+            }
+            let _ = enum_ty;
+        }
         for item in &self.class.static_init {
             self.emit_init_item(item, true);
+        }
+        if is_enum {
+            let class_name = self.class.internal_name.clone();
+            let array_descriptor = format!("[L{class_name};");
+            self.set_line(self.class.line);
+            let values =
+                self.pool
+                    .methodref(&class_name, "$values", &format!("(){array_descriptor}"));
+            self.emit_u2(0xb8, values);
+            self.push_stack(VType::Object(array_descriptor.clone()));
+            let field = self
+                .pool
+                .fieldref(&class_name, "$VALUES", &array_descriptor);
+            self.pop_stack();
+            self.emit_u2(0xb3, field);
         }
         if self.reachable {
             let end_line =
@@ -538,6 +1197,12 @@ impl<'a> MethodGen<'a> {
             self.code[fixup.position] = bytes[0];
             self.code[fixup.position + 1] = bytes[1];
         }
+        for fixup in &self.switch_fixups {
+            let target = self.labels[fixup.label].offset.unwrap_or(code_len) as i32;
+            let offset = target - fixup.switch_pc as i32;
+            let bytes = offset.to_be_bytes();
+            self.code[fixup.position..fixup.position + 4].copy_from_slice(&bytes);
+        }
         // Build stack map frames from referenced labels.
         let mut frame_labels: Vec<(u32, Vec<VType>, Vec<VType>)> = Vec::new();
         for label in &self.labels {
@@ -593,6 +1258,19 @@ impl<'a> MethodGen<'a> {
         for param in &self.method.params {
             initial_locals.push(VType::from_jtype(&param.ty));
         }
+        let code_len_u16 = self.code.len() as u16;
+        let exception_table: Vec<(u16, u16, u16, u16)> = self
+            .pending_handlers
+            .iter()
+            .map(|handler| {
+                let start = self.labels[handler.start].offset.unwrap_or(0) as u16;
+                let end = self.labels[handler.end]
+                    .offset
+                    .unwrap_or(code_len_u16 as u32) as u16;
+                let target = self.labels[handler.handler].offset.unwrap_or(0) as u16;
+                (start, end, target, handler.catch_index)
+            })
+            .collect();
         CompiledMethod {
             name: self.method.name.clone(),
             descriptor: self.method.descriptor.clone(),
@@ -610,6 +1288,31 @@ impl<'a> MethodGen<'a> {
                 .map(|param| param.name.clone())
                 .collect(),
             initial_locals,
+            signature: self.method.signature.clone(),
+            throws: self.method.throws.clone(),
+            annotations: self.method.annotations.clone(),
+            invisible_annotations: self.method.invisible_annotations.clone(),
+            deprecated: self.method.deprecated,
+            annotation_default: self.method.annotation_default.clone(),
+            param_synthetic: self
+                .method
+                .params
+                .iter()
+                .map(|param| param.synthetic)
+                .collect(),
+            param_synthetic_flags: self
+                .method
+                .params
+                .iter()
+                .map(|param| param.synthetic_flags)
+                .collect(),
+            param_flags: self
+                .method
+                .params
+                .iter()
+                .map(|param| param.param_flags)
+                .collect(),
+            exception_table,
         }
     }
 
@@ -653,24 +1356,20 @@ impl<'a> MethodGen<'a> {
         if let Some(class) = self.program.class_by_name(name) {
             return Some(class.internal_name.clone());
         }
-        Some(
-            match name {
-                "System" => "java/lang/System",
-                "String" => "java/lang/String",
-                "Math" => "java/lang/Math",
-                "Object" => "java/lang/Object",
-                "Integer" => "java/lang/Integer",
-                "Long" => "java/lang/Long",
-                "Double" => "java/lang/Double",
-                "Float" => "java/lang/Float",
-                "Boolean" => "java/lang/Boolean",
-                "Character" => "java/lang/Character",
-                "StringBuilder" => "java/lang/StringBuilder",
-                "StringBuffer" => "java/lang/StringBuffer",
-                _ => return None,
-            }
-            .to_string(),
+        resolve_type_name(
+            &self.class.imports,
+            &self.class.wildcard_imports,
+            &self.class.package,
+            &self.class.declared,
+            name,
         )
+        .or_else(|| {
+            if name.starts_with("java/") {
+                Some(name.to_string())
+            } else {
+                None
+            }
+        })
     }
 
     fn receiver_class_name(&self, expr: &Expr) -> Option<String> {
@@ -687,7 +1386,157 @@ impl<'a> MethodGen<'a> {
     }
 
     fn lookup_field_in_current(&self, name: &str) -> Option<FieldInfo> {
-        self.program.resolve_field(&self.class.internal_name, name)
+        if let Some(field) = self.program.resolve_field(&self.class.internal_name, name) {
+            return Some(field);
+        }
+        let mut class_name = self.class.internal_name.clone();
+        let mut guard = 0;
+        while guard < 32 {
+            guard += 1;
+            let Some(class) = self.program.class_by_internal(&class_name) else {
+                break;
+            };
+            let Some(outer) = class.outer.clone() else {
+                break;
+            };
+            if let Some(field) = self.program.resolve_field(&outer, name) {
+                return Some(field);
+            }
+            class_name = outer;
+        }
+        self.lookup_static_import_field(name)
+            .map(|(field, _)| field)
+    }
+
+    fn lookup_static_import_field(&self, name: &str) -> Option<(FieldInfo, String)> {
+        if let Some(owner) = self.class.static_imports.get(name) {
+            if let Some(field) = external_field_info(owner, name, true)
+                .or_else(|| self.program.resolve_field(owner, name))
+            {
+                return Some((field, owner.clone()));
+            }
+        }
+        for owner in &self.class.static_wildcard_imports {
+            if let Some(field) = external_field_info(owner, name, true)
+                .or_else(|| self.program.resolve_field(owner, name))
+            {
+                return Some((field, owner.clone()));
+            }
+        }
+        None
+    }
+
+    fn lookup_field_chain(&self, name: &str) -> Option<(FieldInfo, Vec<String>)> {
+        if let Some(field) = self.program.resolve_field(&self.class.internal_name, name) {
+            return Some((field, Vec::new()));
+        }
+        let mut class_name = self.class.internal_name.clone();
+        let mut chain: Vec<String> = Vec::new();
+        let mut guard = 0;
+        while guard < 32 {
+            guard += 1;
+            let class = self.program.class_by_internal(&class_name)?;
+            let outer = class.outer.clone()?;
+            chain.push(outer.clone());
+            if let Some(field) = self.program.resolve_field(&outer, name) {
+                return Some((field, chain));
+            }
+            class_name = outer;
+        }
+        None
+    }
+
+    fn emit_outer_prologue(&mut self) {
+        let Some(outer) = self.class.outer.clone() else {
+            return;
+        };
+        let Some(outer_field) = self.class.outer_field.clone() else {
+            return;
+        };
+        self.set_line(self.method.line);
+        if self.class.needs_outer_field {
+            self.emit_op(0x2a);
+            self.push_stack(VType::Object(self.class.internal_name.clone()));
+        }
+        let outer_ty = JType::Object(outer.clone());
+        self.emit_load(&outer_ty, 1);
+        self.emit_op(0x59);
+        if let Some(top) = self.stack.last() {
+            self.push_stack(top.clone());
+        }
+        let require = self.pool.methodref(
+            "java/util/Objects",
+            "requireNonNull",
+            "(Ljava/lang/Object;)Ljava/lang/Object;",
+        );
+        self.pop_stack();
+        self.emit_u2(0xb8, require);
+        self.push_stack(VType::Object("java/lang/Object".into()));
+        self.pop_stack();
+        self.emit_op(0x57);
+        if self.class.needs_outer_field {
+            let descriptor = format!("L{outer};");
+            let field_index =
+                self.pool
+                    .fieldref(&self.class.internal_name, &outer_field, &descriptor);
+            self.pop_stack();
+            self.pop_stack();
+            self.emit_u2(0xb5, field_index);
+        } else {
+            self.pop_stack();
+            self.emit_op(0x57);
+        }
+    }
+
+    fn emit_load_this_at_chain(&mut self, chain: &[String]) -> Option<()> {
+        self.emit_op(0x2a);
+        self.push_stack(VType::Object(self.class.internal_name.clone()));
+        let mut current = self.class.internal_name.clone();
+        for target in chain {
+            let class = self.program.class_by_internal(&current)?;
+            let field_name = class.outer_field.clone()?;
+            let descriptor = format!("L{target};");
+            let index = self.pool.fieldref(&current, &field_name, &descriptor);
+            self.pop_stack();
+            self.emit_u2(0xb4, index);
+            self.push_stack(VType::Object(target.clone()));
+            current = target.clone();
+        }
+        Some(())
+    }
+
+    fn emit_enclosing_instance(&mut self, target_outer: &str) -> bool {
+        if self.class.internal_name == target_outer {
+            self.emit_op(0x2a);
+            self.push_stack(VType::Object(self.class.internal_name.clone()));
+            return true;
+        }
+        let mut current = self.class.internal_name.clone();
+        let mut chain = Vec::new();
+        let mut guard = 0;
+        let mut found = false;
+        while guard < 32 {
+            guard += 1;
+            let Some(class) = self.program.class_by_internal(&current).cloned() else {
+                break;
+            };
+            if class.outer_field.is_none() {
+                break;
+            }
+            let Some(outer) = class.outer.clone() else {
+                break;
+            };
+            chain.push(outer.clone());
+            if outer == target_outer {
+                found = true;
+                break;
+            }
+            current = outer;
+        }
+        if !found {
+            return false;
+        }
+        self.emit_load_this_at_chain(&chain).is_some()
     }
 
     fn resolve_field_expr(&self, receiver: &Expr, name: &str) -> Option<FieldInfo> {
@@ -709,11 +1558,17 @@ impl<'a> MethodGen<'a> {
             if let Some(field) = self.program.resolve_field(&class, name) {
                 return Some(field);
             }
+            if let Some(field) = external_field_info(&class, name, true) {
+                return Some(field);
+            }
             return None;
         }
         let receiver_ty = self.expr_type(receiver);
         match receiver_ty {
-            JType::Object(class) => self.program.resolve_field(&class, name),
+            JType::Object(class) => self
+                .program
+                .resolve_field(&class, name)
+                .or_else(|| external_field_info(&class, name, false)),
             _ => None,
         }
     }
@@ -730,13 +1585,19 @@ impl<'a> MethodGen<'a> {
 
     fn call_site_owner(&self, callee: &Expr, info: &MethodInfo) -> String {
         match callee {
-            Expr::Name(..) => self.class.internal_name.clone(),
+            Expr::Name(..) => info.owner.clone(),
             Expr::Field { receiver, .. } => {
                 if let Some(class) = self.receiver_class_name(receiver) {
                     class
                 } else {
                     match self.expr_type(receiver) {
-                        JType::Object(class) => class,
+                        JType::Object(class) => {
+                            if info.owner == "java/lang/Object" {
+                                "java/lang/Object".into()
+                            } else {
+                                class
+                            }
+                        }
                         _ => info.owner.clone(),
                     }
                 }
@@ -759,6 +1620,14 @@ impl<'a> MethodGen<'a> {
             Expr::NullLit(_) => JType::Null,
             Expr::This(_) => JType::Object(self.class.internal_name.clone()),
             Expr::Super(_) => JType::Object(self.class.super_name.clone()),
+            Expr::QualifiedThis(name, _) => JType::Object(
+                self.class_internal_for_name(name)
+                    .unwrap_or_else(|| self.class.internal_name.clone()),
+            ),
+            Expr::QualifiedSuper(name, _) => JType::Object(
+                self.class_internal_for_name(name)
+                    .unwrap_or_else(|| self.class.super_name.clone()),
+            ),
             Expr::Name(name, _) => {
                 if let Some((_, ty)) = self.active_local(name) {
                     return ty;
@@ -781,6 +1650,7 @@ impl<'a> MethodGen<'a> {
                 JType::Object("java/lang/Object".into())
             }
             Expr::New { type_name, .. } => JType::Object(type_name.clone()),
+            Expr::ClassLit { .. } => JType::Object("java/lang/Class".into()),
             Expr::NewArray {
                 element,
                 dims,
@@ -918,10 +1788,11 @@ impl<'a> MethodGen<'a> {
         let arg_types: Vec<JType> = args.iter().map(|arg| self.expr_type(arg)).collect();
         match callee {
             Expr::Name(name, _) => {
-                if let Some(info) =
+                if let Some(mut info) =
                     self.program
                         .resolve_method(&self.class.internal_name, name, &arg_types)
                 {
+                    info.owner = self.class.internal_name.clone();
                     let kind = if info.flags & ACC_STATIC != 0 {
                         CallKind::Static
                     } else {
@@ -929,9 +1800,35 @@ impl<'a> MethodGen<'a> {
                     };
                     return Some((info, kind));
                 }
+                let mut owners = Vec::new();
+                if let Some(owner) = self.class.static_imports.get(name) {
+                    owners.push(owner.clone());
+                }
+                owners.extend(self.class.static_wildcard_imports.iter().cloned());
+                for owner in owners {
+                    if let Some(mut info) = self.program.resolve_method(&owner, name, &arg_types) {
+                        info.flags |= ACC_STATIC;
+                        return Some((info, CallKind::Static));
+                    }
+                    if let Some(info) = external_method_info(&owner, name, &arg_types, true) {
+                        return Some((info, CallKind::Static));
+                    }
+                }
                 None
             }
             Expr::Field { receiver, name, .. } => {
+                if let Expr::QualifiedSuper(target_name, _) = receiver.as_ref() {
+                    let class = self
+                        .class_internal_for_name(target_name)
+                        .unwrap_or_else(|| self.class.super_name.clone());
+                    if let Some(info) = self.program.resolve_method(&class, name, &arg_types) {
+                        return Some((info, CallKind::Special));
+                    }
+                    if let Some(info) = external_method_info(&class, name, &arg_types, false) {
+                        return Some((info, CallKind::Special));
+                    }
+                    return None;
+                }
                 if let Some(class) = self.receiver_class_name(receiver) {
                     if class == "java/lang/Math" {
                         return builtin_math(name, &arg_types).map(|info| (info, CallKind::Static));
@@ -943,6 +1840,9 @@ impl<'a> MethodGen<'a> {
                             CallKind::Virtual
                         };
                         return Some((info, kind));
+                    }
+                    if let Some(info) = external_method_info(&class, name, &arg_types, true) {
+                        return Some((info, CallKind::Static));
                     }
                     return None;
                 }
@@ -956,7 +1856,25 @@ impl<'a> MethodGen<'a> {
                     return None;
                 }
                 let receiver_ty = self.expr_type(receiver);
-                match receiver_ty {
+                match receiver_ty.clone() {
+                    JType::Array(_) => {
+                        if name == "clone" && arg_types.is_empty() {
+                            let descriptor = receiver_ty.descriptor();
+                            return Some((
+                                MethodInfo {
+                                    owner: descriptor,
+                                    name: "clone".into(),
+                                    descriptor: "()Ljava/lang/Object;".into(),
+                                    flags: 0,
+                                    return_ty: JType::Object("java/lang/Object".into()),
+                                    params: Vec::new(),
+                                    is_constructor: false,
+                                },
+                                CallKind::Virtual,
+                            ));
+                        }
+                        None
+                    }
                     JType::Object(class) => {
                         if class == "java/lang/String" || class == "String" {
                             return builtin_string_method(name, &arg_types)
@@ -990,7 +1908,16 @@ impl<'a> MethodGen<'a> {
                             };
                             return Some((info, kind));
                         }
-                        None
+                        if let Some(info) = external_method_info(&class, name, &arg_types, false) {
+                            let kind = if info.flags & ACC_STATIC != 0 {
+                                CallKind::Static
+                            } else {
+                                CallKind::Virtual
+                            };
+                            return Some((info, kind));
+                        }
+                        builtin_any_object_method(name, &arg_types)
+                            .map(|info| (info, CallKind::Virtual))
                     }
                     _ => None,
                 }
@@ -1012,7 +1939,7 @@ impl<'a> MethodGen<'a> {
             Expr::BoolLit(value, _) => Some(i64::from(*value)),
             Expr::Name(name, _) => {
                 let field = self.lookup_field_in_current(name)?;
-                if field.flags & (ACC_STATIC | 0x0010) != (ACC_STATIC | 0x0010) {
+                if field.flags & 0x0010 == 0 {
                     return None;
                 }
                 match field.constant? {
@@ -1023,7 +1950,7 @@ impl<'a> MethodGen<'a> {
             }
             Expr::Field { receiver, name, .. } => {
                 let field = self.resolve_field_expr(receiver, name)?;
-                if field.flags & (ACC_STATIC | 0x0010) != (ACC_STATIC | 0x0010) {
+                if field.flags & 0x0010 == 0 {
                     return None;
                 }
                 match field.constant? {
@@ -1297,8 +2224,12 @@ impl<'a> MethodGen<'a> {
                 if let Some((slot, ty)) = self.active_local(name) {
                     self.emit_load(&ty, slot);
                     ty
-                } else if let Some(field) = self.lookup_field_in_current(name) {
-                    let owner = self.class.internal_name.clone();
+                } else if let Some((field, chain)) = self.lookup_field_chain(name) {
+                    let owner = if chain.is_empty() {
+                        self.class.internal_name.clone()
+                    } else {
+                        field.owner.clone()
+                    };
                     if field.flags & ACC_STATIC != 0 {
                         let index = self
                             .pool
@@ -1306,8 +2237,12 @@ impl<'a> MethodGen<'a> {
                         self.emit_u2(0xb2, index);
                         self.push_stack(VType::from_jtype(&field.ty));
                     } else {
-                        self.emit_op(0x2a);
-                        self.push_stack(VType::Object(self.class.internal_name.clone()));
+                        if chain.is_empty() {
+                            self.emit_op(0x2a);
+                            self.push_stack(VType::Object(self.class.internal_name.clone()));
+                        } else {
+                            let _ = self.emit_load_this_at_chain(&chain);
+                        }
                         let index = self
                             .pool
                             .fieldref(&owner, &field.name, &field.ty.descriptor());
@@ -1315,6 +2250,13 @@ impl<'a> MethodGen<'a> {
                         self.emit_u2(0xb4, index);
                         self.push_stack(VType::from_jtype(&field.ty));
                     }
+                    field.ty
+                } else if let Some((field, owner)) = self.lookup_static_import_field(name) {
+                    let index = self
+                        .pool
+                        .fieldref(&owner, &field.name, &field.ty.descriptor());
+                    self.emit_u2(0xb2, index);
+                    self.push_stack(VType::from_jtype(&field.ty));
                     field.ty
                 } else {
                     // Class reference expression; not a value.
@@ -1333,6 +2275,33 @@ impl<'a> MethodGen<'a> {
                 self.emit_op(0x2a);
                 self.push_stack(VType::Object(self.class.internal_name.clone()));
                 JType::Object(self.class.super_name.clone())
+            }
+            Expr::QualifiedThis(name, _) => {
+                let target = self
+                    .class_internal_for_name(name)
+                    .unwrap_or_else(|| self.class.internal_name.clone());
+                if target == self.class.internal_name || !self.emit_enclosing_instance(&target) {
+                    self.emit_op(0x2a);
+                    self.push_stack(VType::Object(self.class.internal_name.clone()));
+                }
+                JType::Object(target)
+            }
+            Expr::QualifiedSuper(name, _) => {
+                let target = self
+                    .class_internal_for_name(name)
+                    .unwrap_or_else(|| self.class.super_name.clone());
+                let target_is_interface = self
+                    .program
+                    .class_by_internal(&target)
+                    .is_some_and(|class| class.flags & crate::model::ACC_INTERFACE != 0);
+                if target == self.class.internal_name
+                    || target_is_interface
+                    || !self.emit_enclosing_instance(&target)
+                {
+                    self.emit_op(0x2a);
+                    self.push_stack(VType::Object(self.class.internal_name.clone()));
+                }
+                JType::Object(target)
             }
             Expr::Field { receiver, name, .. } => {
                 if name == "length" && matches!(self.expr_type(receiver), JType::Array(_)) {
@@ -1364,23 +2333,82 @@ impl<'a> MethodGen<'a> {
                 }
             }
             Expr::Call { callee, args, .. } => self.emit_call(callee, args),
+            Expr::ClassLit { ty, .. } => {
+                let primitive_owner = match ty {
+                    JType::Boolean => Some("java/lang/Boolean"),
+                    JType::Byte => Some("java/lang/Byte"),
+                    JType::Short => Some("java/lang/Short"),
+                    JType::Char => Some("java/lang/Character"),
+                    JType::Int => Some("java/lang/Integer"),
+                    JType::Long => Some("java/lang/Long"),
+                    JType::Float => Some("java/lang/Float"),
+                    JType::Double => Some("java/lang/Double"),
+                    JType::Void => Some("java/lang/Void"),
+                    _ => None,
+                };
+                if let Some(owner) = primitive_owner {
+                    let index = self.pool.fieldref(owner, "TYPE", "Ljava/lang/Class;");
+                    self.emit_u2(0xb2, index);
+                } else {
+                    let name = match ty {
+                        JType::Object(name) => name.clone(),
+                        other => other.descriptor(),
+                    };
+                    let index = self.pool.class(&name);
+                    self.emit_ldc(index);
+                }
+                self.push_stack(VType::Object("java/lang/Class".into()));
+                JType::Object("java/lang/Class".into())
+            }
             Expr::New {
-                type_name, args, ..
+                receiver,
+                type_name,
+                args,
+                ..
             } => {
-                let arg_types: Vec<JType> = args.iter().map(|arg| self.expr_type(arg)).collect();
+                let target_outer = self
+                    .program
+                    .class_by_internal(type_name)
+                    .and_then(|class| class.outer_field.as_ref().map(|_| class.outer.clone()))
+                    .flatten();
+                let mut arg_types: Vec<JType> =
+                    args.iter().map(|arg| self.expr_type(arg)).collect();
+                if let Some(outer) = &target_outer {
+                    arg_types.insert(0, JType::Object(outer.clone()));
+                }
                 let class_index = self.pool.class(type_name);
                 self.emit_u2(0xbb, class_index);
                 self.push_stack(VType::Object(type_name.clone()));
                 self.emit_op(0x59);
                 self.push_stack(VType::Object(type_name.clone()));
-                let ctor = self.program.resolve_constructor(type_name, &arg_types);
+                if let Some(outer) = &target_outer {
+                    if let Some(receiver) = receiver {
+                        self.emit_expr_as(receiver, &JType::Object(outer.clone()));
+                    } else if !self.emit_enclosing_instance(outer) {
+                        self.emit_int(0);
+                        self.pop_stack();
+                        self.emit_op(0x01);
+                        self.push_stack(VType::Null);
+                    }
+                }
+                let ctor = self
+                    .program
+                    .resolve_constructor(type_name, &arg_types)
+                    .or_else(|| external_method_info(type_name, "<init>", &arg_types, false));
                 let descriptor = ctor.as_ref().map_or_else(
                     || make_ctor_descriptor(&arg_types),
                     |info| info.descriptor.clone(),
                 );
-                self.emit_arguments(args, ctor.as_ref().map(|m| m.params.as_slice()));
+                let user_params = ctor.as_ref().map(|m| {
+                    if target_outer.is_some() && !m.params.is_empty() {
+                        &m.params[1..]
+                    } else {
+                        &m.params[..]
+                    }
+                });
+                self.emit_arguments(args, user_params);
                 let methodref = self.pool.methodref(type_name, "<init>", &descriptor);
-                for _ in 0..=args.len() {
+                for _ in 0..=arg_types.len() {
                     self.pop_stack();
                 }
                 self.emit_u2(0xb7, methodref);
@@ -1749,6 +2777,50 @@ impl<'a> MethodGen<'a> {
             }
             return;
         }
+        let wrapper = match from {
+            JType::Boolean => Some("java/lang/Boolean"),
+            JType::Byte => Some("java/lang/Byte"),
+            JType::Short => Some("java/lang/Short"),
+            JType::Char => Some("java/lang/Character"),
+            JType::Int => Some("java/lang/Integer"),
+            JType::Long => Some("java/lang/Long"),
+            JType::Float => Some("java/lang/Float"),
+            JType::Double => Some("java/lang/Double"),
+            _ => None,
+        };
+        if let (Some(wrapper), JType::Object(_)) = (wrapper, to) {
+            let descriptor = format!("({})L{wrapper};", from.descriptor());
+            let value_of = self.pool.methodref(wrapper, "valueOf", &descriptor);
+            self.pop_stack();
+            self.emit_u2(0xb8, value_of);
+            self.push_stack(VType::Object(wrapper.to_string()));
+            return;
+        }
+        if let JType::Object(name) = from {
+            let unbox = match name.as_str() {
+                "java/lang/Boolean" => Some((JType::Boolean, "booleanValue", "()Z")),
+                "java/lang/Byte" => Some((JType::Byte, "byteValue", "()B")),
+                "java/lang/Short" => Some((JType::Short, "shortValue", "()S")),
+                "java/lang/Character" => Some((JType::Char, "charValue", "()C")),
+                "java/lang/Integer" => Some((JType::Int, "intValue", "()I")),
+                "java/lang/Long" => Some((JType::Long, "longValue", "()J")),
+                "java/lang/Float" => Some((JType::Float, "floatValue", "()F")),
+                "java/lang/Double" => Some((JType::Double, "doubleValue", "()D")),
+                _ => None,
+            };
+            if let Some((primitive, method, descriptor)) = unbox
+                && !to.is_reference()
+            {
+                let methodref = self.pool.methodref(name, method, descriptor);
+                self.pop_stack();
+                self.emit_u2(0xb6, methodref);
+                self.push_stack(VType::from_jtype(&primitive));
+                if &primitive != to {
+                    self.convert_stack(&primitive, to);
+                }
+                return;
+            }
+        }
         let opcode = match (from, to) {
             (
                 JType::Byte | JType::Short | JType::Char | JType::Int | JType::Boolean,
@@ -1917,7 +2989,12 @@ impl<'a> MethodGen<'a> {
                 other => {
                     recipe.push('\u{0001}');
                     arg_exprs.push(other);
-                    arg_types.push(self.expr_type(other));
+                    let ty = self.expr_type(other);
+                    if ty.is_reference() && !is_string_concat_reference(&ty) {
+                        arg_types.push(JType::Object("java/lang/String".into()));
+                    } else {
+                        arg_types.push(ty);
+                    }
                 }
             }
         }
@@ -1925,7 +3002,18 @@ impl<'a> MethodGen<'a> {
             self.emit_expr(arg);
             let actual = self.expr_type(arg);
             if actual != *ty {
-                self.convert_stack(&actual, ty);
+                if actual.is_reference() && !is_string_concat_reference(&actual) && is_string(ty) {
+                    let value_of = self.pool.methodref(
+                        "java/lang/String",
+                        "valueOf",
+                        "(Ljava/lang/Object;)Ljava/lang/String;",
+                    );
+                    self.pop_stack();
+                    self.emit_u2(0xb8, value_of);
+                    self.push_stack(VType::Object("java/lang/String".into()));
+                } else {
+                    self.convert_stack(&actual, ty);
+                }
             }
         }
         let mut descriptor = String::from("(");
@@ -1933,8 +3021,17 @@ impl<'a> MethodGen<'a> {
             descriptor.push_str(&ty.descriptor());
         }
         descriptor.push_str(")Ljava/lang/String;");
-        let bootstrap_index = self.bootstraps.len() as u16;
-        self.bootstraps.push(BootstrapMethod { recipe });
+        let bootstrap_index = if let Some(index) = self
+            .bootstraps
+            .iter()
+            .position(|bootstrap| bootstrap.recipe == recipe)
+        {
+            index as u16
+        } else {
+            let index = self.bootstraps.len() as u16;
+            self.bootstraps.push(BootstrapMethod { recipe });
+            index
+        };
         let indy =
             self.pool
                 .invoke_dynamic(bootstrap_index, "makeConcatWithConstants", &descriptor);
@@ -2314,9 +3411,20 @@ impl<'a> MethodGen<'a> {
                     }
                     return ty;
                 }
-                if let Some(field) = self.lookup_field_in_current(name) {
-                    let owner = self.class.internal_name.clone();
-                    return self.emit_field_assignment(field, owner, op, rhs, void_context);
+                if let Some((field, chain)) = self.lookup_field_chain(name) {
+                    let owner = if chain.is_empty() {
+                        self.class.internal_name.clone()
+                    } else {
+                        field.owner.clone()
+                    };
+                    return self.emit_field_assignment_chain(
+                        field,
+                        owner,
+                        &chain,
+                        op,
+                        rhs,
+                        void_context,
+                    );
                 }
                 JType::Int
             }
@@ -2354,38 +3462,91 @@ impl<'a> MethodGen<'a> {
                         self.emit_u2(0xb5, index);
                         return field.ty;
                     }
-                    // Compound field assignment: this.field op= rhs
-                    if matches!(receiver.as_ref(), Expr::This(_)) {
-                        let descriptor = field.ty.descriptor();
-                        let index = self.pool.fieldref(&owner, &field.name, &descriptor);
-                        self.emit_op(0x2a);
-                        self.push_stack(VType::Object(self.class.internal_name.clone()));
-                        self.emit_op(0x59);
-                        self.push_stack(VType::Object(self.class.internal_name.clone()));
-                        self.pop_stack();
-                        self.emit_u2(0xb4, index);
-                        self.push_stack(VType::from_jtype(&field.ty));
-                        self.emit_expr(rhs);
-                        let bin = assign_to_binop(op);
-                        let promoted = if field.ty.is_int_like() {
-                            JType::Int
-                        } else {
-                            field.ty.clone()
-                        };
-                        self.emit_binary_opcode_for_type(bin, &promoted);
-                        self.convert_stack(&promoted, &field.ty);
-                        let index = self.pool.fieldref(&owner, &field.name, &descriptor);
-                        self.pop_stack();
-                        self.pop_stack();
-                        self.emit_u2(0xb5, index);
-                        return field.ty;
+                    // Compound field assignment: receiver.field op= rhs
+                    let descriptor = field.ty.descriptor();
+                    let index = self.pool.fieldref(&owner, &field.name, &descriptor);
+                    let receiver_ty = self.expr_type(receiver);
+                    self.emit_expr_as(receiver, &receiver_ty);
+                    self.emit_op(0x59);
+                    if let Some(top) = self.stack.last() {
+                        self.push_stack(top.clone());
                     }
+                    self.pop_stack();
+                    self.emit_u2(0xb4, index);
+                    self.push_stack(VType::from_jtype(&field.ty));
+                    self.emit_expr(rhs);
+                    let bin = assign_to_binop(op);
+                    let promoted = if field.ty.is_int_like() {
+                        JType::Int
+                    } else {
+                        field.ty.clone()
+                    };
+                    self.emit_binary_opcode_for_type(bin, &promoted);
+                    self.convert_stack(&promoted, &field.ty);
+                    if !void_context {
+                        if field.ty.is_wide() {
+                            self.emit_op(0x5c);
+                        } else {
+                            self.emit_op(0x5b);
+                        }
+                    }
+                    let index = self.pool.fieldref(&owner, &field.name, &descriptor);
+                    self.pop_stack();
+                    self.pop_stack();
+                    self.emit_u2(0xb5, index);
                     return field.ty;
                 }
                 JType::Int
             }
             _ => JType::Int,
         }
+    }
+
+    fn emit_field_assignment_chain(
+        &mut self,
+        field: FieldInfo,
+        owner: String,
+        chain: &[String],
+        op: AssignOp,
+        rhs: &Expr,
+        void_context: bool,
+    ) -> JType {
+        if chain.is_empty() {
+            return self.emit_field_assignment(field, owner, op, rhs, void_context);
+        }
+        let descriptor = field.ty.descriptor();
+        let index = self.pool.fieldref(&owner, &field.name, &descriptor);
+        if field.flags & ACC_STATIC != 0 {
+            return self.emit_field_assignment(field, owner, op, rhs, void_context);
+        }
+        if op == AssignOp::Assign {
+            let _ = self.emit_load_this_at_chain(chain);
+            self.emit_expr_as(rhs, &field.ty);
+            self.pop_stack();
+            self.pop_stack();
+            self.emit_u2(0xb5, index);
+        } else {
+            let _ = self.emit_load_this_at_chain(chain);
+            self.emit_op(0x59);
+            self.push_stack(VType::Object(owner.clone()));
+            self.pop_stack();
+            self.pop_stack();
+            self.emit_u2(0xb4, index);
+            self.push_stack(VType::from_jtype(&field.ty));
+            self.emit_expr(rhs);
+            let bin = assign_to_binop(op);
+            let promoted = if field.ty.is_int_like() {
+                JType::Int
+            } else {
+                field.ty.clone()
+            };
+            self.emit_binary_opcode_for_type(bin, &promoted);
+            self.convert_stack(&promoted, &field.ty);
+            self.pop_stack();
+            self.pop_stack();
+            self.emit_u2(0xb5, index);
+        }
+        field.ty
     }
 
     fn emit_field_assignment(
@@ -2462,36 +3623,103 @@ impl<'a> MethodGen<'a> {
             return JType::Void;
         }
         if let Some((info, kind)) = self.resolve_call(callee, args) {
+            let pack_varargs = info.flags & crate::model::ACC_VARARGS != 0
+                && !info.params.is_empty()
+                && (args.len() != info.params.len()
+                    || !args.last().is_some_and(|last| {
+                        simple_assignable(&self.expr_type(last), info.params.last().unwrap())
+                    }));
             match callee {
                 Expr::Name(..) => {
                     if kind != CallKind::Static {
                         self.emit_op(0x2a);
                         self.push_stack(VType::Object(self.class.internal_name.clone()));
                     }
-                    self.emit_arguments(args, Some(&info.params));
                 }
-                Expr::Field { receiver, .. } => {
-                    if kind != CallKind::Static {
-                        self.emit_expr(receiver);
-                    } else {
-                        // static method called via class name; nothing to push
-                    }
-                    self.emit_arguments(args, Some(&info.params));
+                Expr::Field { receiver, .. } if kind != CallKind::Static => {
+                    self.emit_expr(receiver);
                 }
                 _ => {}
             }
-            let owner = self.call_site_owner(callee, &info);
-            let methodref = self.pool.methodref(&owner, &info.name, &info.descriptor);
-            let pop_count = args.len() + usize::from(kind != CallKind::Static);
-            for _ in 0..pop_count {
-                self.pop_stack();
+            if pack_varargs {
+                let fixed = info.params.len() - 1;
+                let fixed_count = fixed.min(args.len());
+                let fixed_params: Vec<JType> = info.params[..fixed].to_vec();
+                self.emit_arguments(&args[..fixed_count], Some(&fixed_params[..fixed_count]));
+                let element = match info.params.last() {
+                    Some(JType::Array(element)) => (**element).clone(),
+                    _ => JType::Object("java/lang/Object".into()),
+                };
+                let extra = &args[fixed_count..];
+                self.emit_int(extra.len() as i32);
+                self.emit_new_array(&element);
+                let array_ty = JType::Array(Box::new(element.clone()));
+                let array_vtype = VType::from_jtype(&array_ty);
+                for (index, arg) in extra.iter().enumerate() {
+                    self.emit_op(0x59);
+                    self.push_stack(array_vtype.clone());
+                    self.emit_int(index as i32);
+                    self.emit_expr_as(arg, &element);
+                    self.pop_stack();
+                    self.pop_stack();
+                    self.pop_stack();
+                    self.emit_op(array_store_opcode(&element));
+                }
+            } else {
+                self.emit_arguments(args, Some(&info.params));
             }
-            let opcode = match kind {
-                CallKind::Static => 0xb8,
-                CallKind::Special => 0xb7,
-                CallKind::Virtual => 0xb6,
+            let owner = self.call_site_owner(callee, &info);
+            let interface_owner = info.flags & crate::model::ACC_INTERFACE != 0
+                || self
+                    .program
+                    .class_by_internal(&owner)
+                    .is_some_and(|class| class.flags & crate::model::ACC_INTERFACE != 0);
+            let pop_count = if pack_varargs {
+                info.params.len().max(1) + usize::from(kind != CallKind::Static)
+            } else {
+                args.len() + usize::from(kind != CallKind::Static)
             };
-            self.emit_u2(opcode, methodref);
+            if interface_owner && kind == CallKind::Virtual {
+                let methodref = self
+                    .pool
+                    .interface_methodref(&owner, &info.name, &info.descriptor);
+                for _ in 0..pop_count {
+                    self.pop_stack();
+                }
+                self.emit_u2(0xb9, methodref);
+                let count = 1u16
+                    + info
+                        .params
+                        .iter()
+                        .map(crate::model::JType::slots)
+                        .sum::<u16>();
+                self.code.push(count as u8);
+                self.code.push(0);
+            } else if interface_owner {
+                let methodref = self
+                    .pool
+                    .interface_methodref(&owner, &info.name, &info.descriptor);
+                for _ in 0..pop_count {
+                    self.pop_stack();
+                }
+                let opcode = match kind {
+                    CallKind::Static => 0xb8,
+                    CallKind::Special => 0xb7,
+                    CallKind::Virtual => unreachable!(),
+                };
+                self.emit_u2(opcode, methodref);
+            } else {
+                let methodref = self.pool.methodref(&owner, &info.name, &info.descriptor);
+                for _ in 0..pop_count {
+                    self.pop_stack();
+                }
+                let opcode = match kind {
+                    CallKind::Static => 0xb8,
+                    CallKind::Special => 0xb7,
+                    CallKind::Virtual => 0xb6,
+                };
+                self.emit_u2(opcode, methodref);
+            }
             if info.return_ty != JType::Void {
                 self.push_stack(VType::from_jtype(&info.return_ty));
             }
@@ -2776,12 +4004,16 @@ impl<'a> MethodGen<'a> {
             } => {
                 for declaration in declarations {
                     self.set_line(declaration.line.max(*line));
+                    let mut declaration_ty = ty.clone();
+                    for _ in 0..declaration.dims {
+                        declaration_ty = JType::Array(Box::new(declaration_ty));
+                    }
                     if let Some(init) = &declaration.init {
                         let init_ty = self.expr_type(init);
                         let declared_ty = if is_var_type(ty) {
                             init_ty.clone()
                         } else {
-                            ty.clone()
+                            declaration_ty.clone()
                         };
                         if is_var_type(ty) {
                             self.emit_expr(init);
@@ -2793,9 +4025,9 @@ impl<'a> MethodGen<'a> {
                         let start = self.code.len() as u32;
                         self.declare_local(&declaration.name, declared_ty, slot, start);
                     } else {
-                        let slot = self.allocate_slot(ty.slots());
+                        let slot = self.allocate_slot(declaration_ty.slots());
                         let start = self.code.len() as u32;
-                        self.declare_local(&declaration.name, ty.clone(), slot, start);
+                        self.declare_local(&declaration.name, declaration_ty, slot, start);
                     }
                 }
             }
@@ -2849,7 +4081,7 @@ impl<'a> MethodGen<'a> {
                 self.emit_cond_false(cond, end);
                 self.loops.push(LoopContext {
                     break_label: end,
-                    continue_label: head,
+                    continue_label: Some(head),
                 });
                 self.emit_stmt(body);
                 self.loops.pop();
@@ -2864,7 +4096,7 @@ impl<'a> MethodGen<'a> {
                 self.place_label(body_label);
                 self.loops.push(LoopContext {
                     break_label: end_label,
-                    continue_label: body_label,
+                    continue_label: Some(body_label),
                 });
                 self.emit_stmt(body);
                 self.loops.pop();
@@ -2895,7 +4127,7 @@ impl<'a> MethodGen<'a> {
                 }
                 self.loops.push(LoopContext {
                     break_label: end,
-                    continue_label: update_label,
+                    continue_label: Some(update_label),
                 });
                 self.emit_stmt(body);
                 self.loops.pop();
@@ -2910,19 +4142,545 @@ impl<'a> MethodGen<'a> {
                 self.place_label(end);
                 self.pop_scope();
             }
+            Stmt::EnhancedFor {
+                var_name,
+                var_ty,
+                iterable,
+                body,
+                line,
+            } => {
+                let iter_ty = self.expr_type(iterable);
+                self.push_scope();
+                if let JType::Array(element) = iter_ty.clone() {
+                    let element_ty = if is_var_type(var_ty) {
+                        element.as_ref().clone()
+                    } else {
+                        var_ty.clone()
+                    };
+                    self.set_line(*line);
+                    self.emit_expr(iterable);
+                    let array_slot = self.allocate_slot(1);
+                    self.emit_store(&iter_ty, array_slot);
+                    let start = self.code.len() as u32;
+                    self.declare_local("", iter_ty.clone(), array_slot, start);
+                    let length_slot = self.allocate_slot(1);
+                    self.emit_load(&iter_ty, array_slot);
+                    self.pop_stack();
+                    self.emit_op(0xbe);
+                    self.push_stack(VType::Int);
+                    self.emit_store(&JType::Int, length_slot);
+                    let start = self.code.len() as u32;
+                    self.declare_local("", JType::Int, length_slot, start);
+                    let index_slot = self.allocate_slot(1);
+                    self.emit_int(0);
+                    self.emit_store(&JType::Int, index_slot);
+                    let start = self.code.len() as u32;
+                    self.declare_local("", JType::Int, index_slot, start);
+                    let head = self.new_label();
+                    let cont = self.new_label();
+                    let end = self.new_label();
+                    self.place_label(head);
+                    self.emit_load(&JType::Int, index_slot);
+                    self.emit_load(&JType::Int, length_slot);
+                    self.pop_stack();
+                    self.pop_stack();
+                    self.emit_branch(0xa2, end);
+                    let var_slot = self.allocate_slot(element_ty.slots());
+                    self.emit_load(&iter_ty, array_slot);
+                    self.emit_load(&JType::Int, index_slot);
+                    self.pop_stack();
+                    self.pop_stack();
+                    self.emit_op(array_load_opcode(&element_ty));
+                    self.push_stack(VType::from_jtype(&element_ty));
+                    self.emit_store(&element_ty, var_slot);
+                    let start = self.code.len() as u32;
+                    self.declare_local(var_name, element_ty.clone(), var_slot, start);
+                    self.loops.push(LoopContext {
+                        break_label: end,
+                        continue_label: Some(cont),
+                    });
+                    self.emit_stmt(body);
+                    self.loops.pop();
+                    if self.reachable {
+                        self.place_label(cont);
+                        self.set_line(*line);
+                        self.emit_u1(0x84, index_slot as u8);
+                        self.code.push(1);
+                        self.emit_goto(head);
+                    }
+                    self.pop_scope();
+                    self.place_label(end);
+                } else {
+                    let element_ty = if is_var_type(var_ty) {
+                        JType::Object("java/lang/Object".into())
+                    } else {
+                        var_ty.clone()
+                    };
+                    let owner = match &iter_ty {
+                        JType::Object(name) => name.clone(),
+                        _ => "java/lang/Iterable".into(),
+                    };
+                    self.set_line(*line);
+                    self.emit_expr(iterable);
+                    self.pop_stack();
+                    let iterator_ty = JType::Object("java/util/Iterator".into());
+                    let iterator_slot = self.allocate_slot(1);
+                    if external_is_interface(&owner)
+                        || self
+                            .program
+                            .class_by_internal(&owner)
+                            .is_some_and(|class| class.flags & crate::model::ACC_INTERFACE != 0)
+                    {
+                        let method = self.pool.interface_methodref(
+                            &owner,
+                            "iterator",
+                            "()Ljava/util/Iterator;",
+                        );
+                        self.emit_u2(0xb9, method);
+                        self.code.push(1);
+                        self.code.push(0);
+                    } else {
+                        let method =
+                            self.pool
+                                .methodref(&owner, "iterator", "()Ljava/util/Iterator;");
+                        self.emit_u2(0xb6, method);
+                    }
+                    self.push_stack(VType::Object("java/util/Iterator".into()));
+                    self.emit_store(&iterator_ty, iterator_slot);
+                    let start = self.code.len() as u32;
+                    self.declare_local("", iterator_ty.clone(), iterator_slot, start);
+                    let head = self.new_label();
+                    let end = self.new_label();
+                    self.place_label(head);
+                    self.emit_load(&iterator_ty, iterator_slot);
+                    self.pop_stack();
+                    let has_next =
+                        self.pool
+                            .interface_methodref("java/util/Iterator", "hasNext", "()Z");
+                    self.emit_u2(0xb9, has_next);
+                    self.code.push(1);
+                    self.code.push(0);
+                    self.push_stack(VType::Int);
+                    self.pop_stack();
+                    self.emit_branch(0x99, end);
+                    let var_slot = self.allocate_slot(element_ty.slots());
+                    self.emit_load(&iterator_ty, iterator_slot);
+                    self.pop_stack();
+                    let next = self.pool.interface_methodref(
+                        "java/util/Iterator",
+                        "next",
+                        "()Ljava/lang/Object;",
+                    );
+                    self.emit_u2(0xb9, next);
+                    self.code.push(1);
+                    self.code.push(0);
+                    if element_ty != JType::Object("java/lang/Object".into()) {
+                        let target = match &element_ty {
+                            JType::Object(name) => name.clone(),
+                            other => other.descriptor(),
+                        };
+                        let class_index = self.pool.class(&target);
+                        self.emit_u2(0xc0, class_index);
+                    }
+                    self.push_stack(VType::from_jtype(&element_ty));
+                    self.emit_store(&element_ty, var_slot);
+                    let start = self.code.len() as u32;
+                    self.declare_local(var_name, element_ty.clone(), var_slot, start);
+                    self.loops.push(LoopContext {
+                        break_label: end,
+                        continue_label: Some(head),
+                    });
+                    self.emit_stmt(body);
+                    self.loops.pop();
+                    if self.reachable {
+                        if let Stmt::Block(block) = body.as_ref() {
+                            self.set_line(block.closing_line);
+                        }
+                        self.emit_goto(head);
+                    }
+                    self.pop_scope();
+                    self.place_label(end);
+                }
+            }
+            Stmt::Assert {
+                cond,
+                message,
+                line,
+            } => {
+                self.set_line(*line);
+                let end = self.new_label();
+                let field =
+                    self.pool
+                        .fieldref(&self.class.internal_name, "$assertionsDisabled", "Z");
+                self.emit_u2(0xb2, field);
+                self.push_stack(VType::Int);
+                self.pop_stack();
+                self.emit_branch(0x9a, end);
+                self.set_line(*line);
+                self.emit_cond_true(cond, end);
+                let error_class = self.pool.class("java/lang/AssertionError");
+                self.emit_u2(0xbb, error_class);
+                self.push_stack(VType::Object("java/lang/AssertionError".into()));
+                self.emit_op(0x59);
+                if let Some(top) = self.stack.last() {
+                    self.push_stack(top.clone());
+                }
+                if let Some(message) = message {
+                    let message_ty = self.expr_type(message);
+                    let (target_ty, descriptor) = match &message_ty {
+                        JType::Boolean => (JType::Boolean, "(Z)V"),
+                        JType::Char => (JType::Char, "(C)V"),
+                        JType::Byte | JType::Short | JType::Int => (JType::Int, "(I)V"),
+                        JType::Long => (JType::Long, "(J)V"),
+                        JType::Float => (JType::Float, "(F)V"),
+                        JType::Double => (JType::Double, "(D)V"),
+                        _ => (
+                            JType::Object("java/lang/Object".into()),
+                            "(Ljava/lang/Object;)V",
+                        ),
+                    };
+                    self.emit_expr_as(message, &target_ty);
+                    let ctor =
+                        self.pool
+                            .methodref("java/lang/AssertionError", "<init>", descriptor);
+                    self.pop_stack();
+                    self.pop_stack();
+                    self.emit_u2(0xb7, ctor);
+                } else {
+                    let ctor = self
+                        .pool
+                        .methodref("java/lang/AssertionError", "<init>", "()V");
+                    self.pop_stack();
+                    self.emit_u2(0xb7, ctor);
+                }
+                if let Some(top) = self.stack.last_mut() {
+                    *top = VType::Object("java/lang/AssertionError".into());
+                }
+                self.pop_stack();
+                self.emit_op(0xbf);
+                self.reachable = false;
+                self.place_label(end);
+            }
+            Stmt::Switch {
+                selector,
+                cases,
+                line,
+            } => {
+                let case_labels: Vec<usize> = (0..cases.len()).map(|_| self.new_label()).collect();
+                let end = self.new_label();
+                let default_case = cases
+                    .iter()
+                    .position(|case| case.labels.iter().any(Option::is_none));
+                let default_label = default_case.map_or(end, |index| case_labels[index]);
+                let mut keyed: Vec<(i64, usize)> = Vec::new();
+                for (index, case) in cases.iter().enumerate() {
+                    for label in case.labels.iter().flatten() {
+                        if let Some(value) = self.eval_const_int(label) {
+                            keyed.push((value, index));
+                        }
+                    }
+                }
+                self.set_line(*line);
+                let selector_ty = self.expr_type(selector);
+                self.emit_expr_as(selector, &JType::Int);
+                self.pop_stack();
+                if !keyed.is_empty() {
+                    for &label in &case_labels {
+                        self.reference_label(label, Vec::new());
+                    }
+                    if default_case.is_none() {
+                        self.reference_label(end, Vec::new());
+                    }
+                    keyed.sort_by_key(|(value, _)| *value);
+                    keyed.dedup_by_key(|(value, _)| *value);
+                    let min_key = keyed.first().map_or(0, |(value, _)| *value);
+                    let max_key = keyed.last().map_or(0, |(value, _)| *value);
+                    let span = max_key - min_key + 1;
+                    let use_table = keyed.len() > 2
+                        && span <= 2 * keyed.len() as i64
+                        && span <= i64::from(i32::MAX);
+                    self.flush_line();
+                    let switch_pc = self.code.len() as u32;
+                    let opcode = if use_table { 0xaa } else { 0xab };
+                    self.code.push(opcode);
+                    while self.code.len() % 4 != 0 {
+                        self.code.push(0);
+                    }
+                    self.code.extend_from_slice(&[0, 0, 0, 0]);
+                    let default_position = self.code.len() - 4;
+                    self.switch_fixups.push(SwitchFixup {
+                        position: default_position,
+                        switch_pc,
+                        label: default_label,
+                    });
+                    if use_table {
+                        self.code.extend_from_slice(&(min_key as i32).to_be_bytes());
+                        self.code.extend_from_slice(&(max_key as i32).to_be_bytes());
+                        for value in min_key..=max_key {
+                            let target = keyed
+                                .iter()
+                                .find(|(key, _)| *key == value)
+                                .map_or(default_label, |(_, index)| case_labels[*index]);
+                            let position = self.code.len();
+                            self.code.extend_from_slice(&[0, 0, 0, 0]);
+                            self.switch_fixups.push(SwitchFixup {
+                                position,
+                                switch_pc,
+                                label: target,
+                            });
+                        }
+                    } else {
+                        self.code
+                            .extend_from_slice(&(keyed.len() as i32).to_be_bytes());
+                        for (value, index) in &keyed {
+                            self.code.extend_from_slice(&(*value as i32).to_be_bytes());
+                            let position = self.code.len();
+                            self.code.extend_from_slice(&[0, 0, 0, 0]);
+                            self.switch_fixups.push(SwitchFixup {
+                                position,
+                                switch_pc,
+                                label: case_labels[*index],
+                            });
+                        }
+                    }
+                }
+                let _ = selector_ty;
+                self.loops.push(LoopContext {
+                    break_label: end,
+                    continue_label: None,
+                });
+                for (index, case) in cases.iter().enumerate() {
+                    self.place_label(case_labels[index]);
+                    let is_last_case = index + 1 == cases.len();
+                    let statement_count = case.statements.len();
+                    for (position, statement) in case.statements.iter().enumerate() {
+                        if !self.reachable {
+                            break;
+                        }
+                        let trailing_break = is_last_case
+                            && position + 1 == statement_count
+                            && matches!(statement, Stmt::Break { .. });
+                        if trailing_break {
+                            self.reachable = false;
+                            break;
+                        }
+                        self.emit_stmt(statement);
+                    }
+                }
+                self.loops.pop();
+                self.place_label(end);
+            }
+            Stmt::Try {
+                resources,
+                body,
+                catches,
+                finally,
+                end_line,
+                line: _,
+            } => {
+                if !resources.is_empty() && catches.is_empty() && finally.is_none() {
+                    self.emit_twr(resources, body);
+                    return;
+                }
+                let start_label = self.new_label();
+                let end_try_label = self.new_label();
+                let end_label = self.new_label();
+                self.place_label(start_label);
+                self.emit_block(body);
+                self.place_label(end_try_label);
+                let throwable_ty = JType::Object("java/lang/Throwable".into());
+                if catches.is_empty() {
+                    if let Some(finally) = finally {
+                        if self.reachable {
+                            self.emit_block(finally);
+                            if self.reachable {
+                                self.set_line(finally.closing_line);
+                                self.emit_goto(end_label);
+                            }
+                        }
+                        let handler_label = self.new_label();
+                        self.place_handler_label(
+                            handler_label,
+                            alloc::vec![VType::Object("java/lang/Throwable".into())],
+                        );
+                        self.set_line(block_first_line(finally));
+                        self.push_scope();
+                        let slot = self.allocate_slot(1);
+                        self.emit_store(&throwable_ty, slot);
+                        let start_pc = self.code.len() as u32;
+                        self.declare_local("", throwable_ty.clone(), slot, start_pc);
+                        self.emit_block(finally);
+                        if self.reachable {
+                            self.set_line(finally.closing_line);
+                            self.emit_load(&throwable_ty, slot);
+                            self.pop_stack();
+                            self.emit_op(0xbf);
+                            self.reachable = false;
+                        }
+                        self.pop_scope();
+                        self.pending_handlers.push(PendingHandler {
+                            start: start_label,
+                            end: end_try_label,
+                            handler: handler_label,
+                            catch_index: 0,
+                        });
+                        self.place_label(end_label);
+                    } else {
+                        self.place_label(end_label);
+                    }
+                } else if finally.is_none() {
+                    let mut catch_labels = Vec::new();
+                    for _ in catches {
+                        catch_labels.push(self.new_label());
+                    }
+                    if self.reachable {
+                        self.set_line(*end_line);
+                        self.emit_goto(end_label);
+                    }
+                    for (index, clause) in catches.iter().enumerate() {
+                        let handler_label = catch_labels[index];
+                        let handler_ty = match &clause.ty {
+                            JType::Object(name) => name.clone(),
+                            _ => "java/lang/Throwable".into(),
+                        };
+                        let catch_index = self.pool.class(&handler_ty);
+                        self.place_handler_label(
+                            handler_label,
+                            alloc::vec![VType::Object(handler_ty.clone())],
+                        );
+                        self.set_line(clause.line);
+                        self.push_scope();
+                        let slot = self.allocate_slot(clause.ty.slots());
+                        self.emit_store(&clause.ty, slot);
+                        let start_pc = self.code.len() as u32;
+                        self.declare_local(&clause.name, clause.ty.clone(), slot, start_pc);
+                        self.emit_block(&clause.body);
+                        self.pop_scope();
+                        self.pending_handlers.push(PendingHandler {
+                            start: start_label,
+                            end: end_try_label,
+                            handler: handler_label,
+                            catch_index,
+                        });
+                        if self.reachable && index + 1 < catches.len() {
+                            self.set_line(clause.body.closing_line);
+                            self.emit_goto(end_label);
+                        }
+                    }
+                    self.place_label(end_label);
+                } else {
+                    let finally = finally.as_ref().expect("checked above");
+                    let finally_handler = self.new_label();
+                    if self.reachable {
+                        self.emit_block(finally);
+                        if self.reachable {
+                            self.set_line(finally.closing_line);
+                            self.emit_goto(end_label);
+                        }
+                    }
+                    let mut catch_labels = Vec::new();
+                    for _ in catches {
+                        catch_labels.push(self.new_label());
+                    }
+                    let mut catch_ranges = Vec::new();
+                    for (index, clause) in catches.iter().enumerate() {
+                        let handler_label = catch_labels[index];
+                        let handler_ty = match &clause.ty {
+                            JType::Object(name) => name.clone(),
+                            _ => "java/lang/Throwable".into(),
+                        };
+                        let catch_index = self.pool.class(&handler_ty);
+                        self.place_handler_label(
+                            handler_label,
+                            alloc::vec![VType::Object(handler_ty.clone())],
+                        );
+                        self.set_line(clause.line);
+                        self.push_scope();
+                        let slot = self.allocate_slot(clause.ty.slots());
+                        self.emit_store(&clause.ty, slot);
+                        let start_pc = self.code.len() as u32;
+                        self.declare_local(&clause.name, clause.ty.clone(), slot, start_pc);
+                        self.emit_block(&clause.body);
+                        let catch_end = self.new_label();
+                        self.place_label(catch_end);
+                        catch_ranges.push((handler_label, catch_end));
+                        self.pending_handlers.push(PendingHandler {
+                            start: start_label,
+                            end: end_try_label,
+                            handler: handler_label,
+                            catch_index,
+                        });
+                        if self.reachable {
+                            self.emit_block(finally);
+                            if self.reachable {
+                                self.set_line(finally.closing_line);
+                                self.emit_goto(end_label);
+                            }
+                        }
+                        self.pop_scope();
+                    }
+                    self.place_handler_label(
+                        finally_handler,
+                        alloc::vec![VType::Object("java/lang/Throwable".into())],
+                    );
+                    self.set_line(block_first_line(finally));
+                    self.push_scope();
+                    let slot = self.allocate_fresh_slot(1);
+                    self.emit_store(&throwable_ty, slot);
+                    let start_pc = self.code.len() as u32;
+                    self.declare_local("", throwable_ty.clone(), slot, start_pc);
+                    self.emit_block(finally);
+                    if self.reachable {
+                        self.set_line(finally.closing_line);
+                        self.emit_load(&throwable_ty, slot);
+                        self.pop_stack();
+                        self.emit_op(0xbf);
+                        self.reachable = false;
+                    }
+                    self.pop_scope();
+                    self.pending_handlers.push(PendingHandler {
+                        start: start_label,
+                        end: end_try_label,
+                        handler: finally_handler,
+                        catch_index: 0,
+                    });
+                    for (start, end) in catch_ranges {
+                        self.pending_handlers.push(PendingHandler {
+                            start,
+                            end,
+                            handler: finally_handler,
+                            catch_index: 0,
+                        });
+                    }
+                    self.place_label(end_label);
+                }
+            }
             Stmt::Break { line } => {
                 self.set_line(*line);
                 if let Some(loops) = self.loops.last() {
                     let target = loops.break_label;
                     self.emit_goto(target);
+                    self.reachable = false;
                 }
             }
             Stmt::Continue { line } => {
                 self.set_line(*line);
-                if let Some(loops) = self.loops.last() {
-                    let target = loops.continue_label;
+                if let Some(target) = self
+                    .loops
+                    .iter()
+                    .rev()
+                    .find_map(|loops| loops.continue_label)
+                {
                     self.emit_goto(target);
+                    self.reachable = false;
                 }
+            }
+            Stmt::Throw { value, line } => {
+                self.set_line(*line);
+                self.emit_expr(value);
+                self.pop_stack();
+                self.emit_op(0xbf);
+                self.reachable = false;
             }
             Stmt::Empty => {}
         }
@@ -2934,6 +4692,33 @@ enum CallKind {
     Static,
     Virtual,
     Special,
+}
+
+fn external_is_interface(name: &str) -> bool {
+    let simple = name.rsplit('/').next().unwrap_or(name);
+    matches!(
+        simple,
+        "Iterable"
+            | "Collection"
+            | "List"
+            | "Set"
+            | "SortedSet"
+            | "NavigableSet"
+            | "Queue"
+            | "Deque"
+            | "Map"
+            | "Iterator"
+            | "CharSequence"
+            | "Runnable"
+            | "Comparable"
+            | "AutoCloseable"
+            | "Closeable"
+            | "Function"
+            | "IntUnaryOperator"
+            | "Consumer"
+            | "Supplier"
+            | "Predicate"
+    )
 }
 
 fn constructor_call(statement: &Stmt) -> Option<(bool, &[Expr])> {
@@ -2958,6 +4743,37 @@ fn first_line(statement: &Stmt) -> u32 {
     }
 }
 
+fn statement_line(statement: &Stmt) -> u32 {
+    match statement {
+        Stmt::Block(block) => block
+            .statements
+            .first()
+            .map_or(block.closing_line, statement_line),
+        Stmt::LocalVar { line, .. }
+        | Stmt::Expr { line, .. }
+        | Stmt::Return { line, .. }
+        | Stmt::If { line, .. }
+        | Stmt::While { line, .. }
+        | Stmt::DoWhile { line, .. }
+        | Stmt::For { line, .. }
+        | Stmt::EnhancedFor { line, .. }
+        | Stmt::Break { line }
+        | Stmt::Continue { line }
+        | Stmt::Throw { line, .. }
+        | Stmt::Try { line, .. }
+        | Stmt::Switch { line, .. }
+        | Stmt::Assert { line, .. } => *line,
+        Stmt::Empty => 0,
+    }
+}
+
+fn block_first_line(block: &Block) -> u32 {
+    block
+        .statements
+        .first()
+        .map_or(block.closing_line, statement_line)
+}
+
 fn make_ctor_descriptor(arg_types: &[JType]) -> String {
     let mut descriptor = String::from("(");
     for ty in arg_types {
@@ -2969,6 +4785,25 @@ fn make_ctor_descriptor(arg_types: &[JType]) -> String {
 
 fn is_string(ty: &JType) -> bool {
     matches!(ty, JType::Object(name) if name == "java/lang/String" || name == "String")
+}
+
+fn is_string_concat_reference(ty: &JType) -> bool {
+    match ty {
+        JType::Object(name) => matches!(
+            name.as_str(),
+            "java/lang/String"
+                | "String"
+                | "java/lang/Boolean"
+                | "java/lang/Byte"
+                | "java/lang/Short"
+                | "java/lang/Character"
+                | "java/lang/Integer"
+                | "java/lang/Long"
+                | "java/lang/Float"
+                | "java/lang/Double"
+        ),
+        _ => false,
+    }
 }
 
 fn is_var_type(ty: &JType) -> bool {
@@ -3171,6 +5006,35 @@ fn builtin_string_method(name: &str, args: &[JType]) -> Option<MethodInfo> {
     };
     Some(MethodInfo {
         owner: "java/lang/String".into(),
+        name: name.into(),
+        descriptor: descriptor.into(),
+        flags: 0,
+        return_ty,
+        params: args.to_vec(),
+        is_constructor: false,
+    })
+}
+
+fn builtin_any_object_method(name: &str, args: &[JType]) -> Option<MethodInfo> {
+    let (descriptor, return_ty) = match (name, args.len()) {
+        ("toString", 0) => (
+            "()Ljava/lang/String;",
+            JType::Object("java/lang/String".into()),
+        ),
+        ("hashCode", 0) => ("()I", JType::Int),
+        ("equals", 1) => ("(Ljava/lang/Object;)Z", JType::Boolean),
+        ("getClass", 0) => (
+            "()Ljava/lang/Class;",
+            JType::Object("java/lang/Class".into()),
+        ),
+        ("clone", 0) => (
+            "()Ljava/lang/Object;",
+            JType::Object("java/lang/Object".into()),
+        ),
+        _ => return None,
+    };
+    Some(MethodInfo {
+        owner: "java/lang/Object".into(),
         name: name.into(),
         descriptor: descriptor.into(),
         flags: 0,

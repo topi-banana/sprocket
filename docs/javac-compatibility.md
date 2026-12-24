@@ -16,19 +16,19 @@ from the compatibility denominator.
 | OpenJDK corpus revision | [`1365c76cd4c6`](https://github.com/openjdk/jdk/tree/1365c76cd4c6deb0b914531f4a23fd5e31460ac0/test/langtools/tools/javac) |
 | JDK | openjdk version "27.0.1.1" 2026-11-17 |
 | `.java` files scanned | 5685 |
-| OpenJDK `javac` compiled | 2451 |
-| `sprocket-javac` compiled | 710 (28.97%) |
-| **Byte-for-byte identical** | **383 (15.63%)** |
-| Latest run | 2026-12-24T14:15:52Z · `69bb92fd8b89` |
+| OpenJDK `javac` compiled | 2450 |
+| `sprocket-javac` compiled | 2448 (99.92%) |
+| **Byte-for-byte identical** | **1742 (71.10%)** |
+| Latest run | 2026-12-23T16:11:56Z · `40808ca8a03b` (dirty working tree) |
 
 ## Outcomes
 
 | Outcome | Files |
 | --- | ---: |
-| Byte-for-byte identical | 383 |
-| Class bytes differ | 327 |
-| Class set differs | 0 |
-| Compile failed | 1740 |
+| Byte-for-byte identical | 1742 |
+| Class bytes differ | 682 |
+| Class set differs | 24 |
+| Compile failed | 1 |
 | Compiler crash | 0 |
 | Compiler timeout | 1 |
 
@@ -38,112 +38,112 @@ Rates use the OpenJDK-compiled file count as the denominator:
 - **Compatibility** — every emitted class file matches OpenJDK `javac` byte-for-byte.
 
 Full details and failure samples are recorded in `compat/latest.json`; history is
-stored in `compat/history.jsonl` (5 recorded run(s)).
+stored in `compat/history.jsonl` (6 recorded run(s)).
 
 <details>
-<summary>Byte-identical files (383)</summary>
+<summary>Byte-identical files (1742)</summary>
 
+- `4880220/T4880220.java`
 - `4980495/static/p1/A1.java`
 - `4980495/static/p2/A2.java`
+- `4980495/std/p1/A1.java`
+- `4980495/std/p2/A2.java`
 - `5045412/Bar.java`
 - `5045412/Foo.java`
+- `6257443/package-info.java`
 - `6330997/T1.java`
 - `6330997/T2.java`
+- `6341866/Anno.java`
 - `6341866/B.java`
 - `6342411/a/Base.java`
+- `6390045/T6390045b.java`
 - `6394683/B.java`
+- `6394683/T6394683.java`
 - `6402516/A.java`
+- `6402516/TestClass.java`
+- `6402516/TestLocalElements.java`
+- `6402516/TestMethod.java`
 - `6403424/A.java`
 - `6508981/p/A.java`
+- `6520152/T.java`
+- `6521805/T6521805c.java`
 - `6521805/T6521805e.java`
+- `6563143/EqualsHashCodeWarningTest.java`
+- `6627362/x/E.java`
 - `6668794/badClass/A.java`
 - `6668794/badSource/p/A.java`
 - `6734819/T6734819a.java`
+- `6734819/T6734819b.java`
+- `6758789/T6758789b.java`
+- `6835430/A.java`
+- `6902720/E1.java`
+- `6902720/E2.java`
+- `6917288/GraphicalInstaller.java`
 - `6948381/T6948381.java`
+- `6996626/pack1/Symbol.java`
+- `7003595/T7003595b.java`
+- `7079713/TestCircularClassfile.java`
+- `7129225/Anno.java`
 - `7153958/pkg/ClassToBeStaticallyImportedA.java`
 - `7153958/pkg/ClassToBeStaticallyImportedB.java`
+- `7182350/T7182350.java`
+- `8133247/p/I.java`
+- `8230827/T8230827.java`
+- `8245153/T8245153.java`
+- `8351232/Anno.java`
+- `8351232/Intf1.java`
+- `AbstractOverride.java`
+- `AccessMethods/BitwiseAssignment.java`
 - `AccessMethods/InternalHandshake.java`
+- `AccessMethods/LateAddition.java`
+- `AddReferenceThis.java`
+- `AnonClsInIntf.java`
+- `AnonInnerException_1.java`
+- `AnonInnerException_2.java`
+- `AnonStaticMember_1.java`
+- `AnonStaticMember_2.java`
+- `AnonStaticMember_3.java`
+- `AnonymousClass/AnonymousInSuperCallTest.java`
+- `AnonymousClass/CtorAccessBypassTest.java`
+- `AnonymousConstructorExceptions.java`
+- `AnonymousNull.java`
 - `AnonymousProtect/P1/priv.java`
+- `AnonymousType.java`
 - `ArrayCast.java`
+- `BadBreak.java`
+- `BadOptimization/DeadCode2.java`
+- `BadOptimization/DeadCode6.java`
+- `BadOptimization/Switch1.java`
+- `BadOptimization/Switch2.java`
 - `BoolArray.java`
+- `ClassCycle/ClassCycle1a.java`
 - `ClassCycle/ClassCycle2a.java`
+- `ClassCycle/ClassCycle3a.java`
+- `ClassFileModifiers/ClassModifiers.java`
+- `ClassFileModifiers/MemberModifiers.java`
+- `ClassLiterals/InnerClassLiterals.java`
+- `ClassLiterals/LiteralInterface_1.java`
+- `ClassLiterals/LiteralInterface_2.java`
+- `ClassLiterals/evalinit/ClassLiteralEvalInit.java`
 - `ClassLiterals/p1/C.java`
+- `ClassModifiers/InterfaceAndInnerClsCtor.java`
+- `Closure3.java`
+- `Closure4.java`
+- `Closure6.java`
+- `ConstantValues/test_ff1.java`
+- `ConstantValues/test_ff2.java`
+- `CyclicInheritance2.java`
+- `CyclicInheritance4.java`
 - `CyclicInheritance6/Main.java`
 - `DefiniteAssignment/DefAssignAfterThis_2.java`
+- `DefiniteAssignment/DefAssignNestedArg.java`
+- `DefiniteAssignment/T4718134.java`
+- `DefiniteAssignment/T4721998.java`
 - `DepParam.java`
+- `Diagnostics/8295024/T8295024.java`
 - `DivByZero.java`
 - `DuplicateClass2.java`
-- `DuplicateImport.java`
-- `EmptyDocComments.java`
-- `ForwardReference/T6676362b.java`
-- `HiddenAbstractMethod/Test.java`
-- `HiddenAbstractMethod/one/Parent.java`
-- `ImportCycle/Dummy.java`
-- `ImportPackagePrivateInner/Dummy.java`
-- `ImportUnnamed/Dummy.java`
-- `ManyMembers2.java`
-- `NameClash/a/One.java`
-- `NameClash/b/One.java`
-- `NonAmbiguousField/Test.java`
-- `NonAmbiguousField/one/Parent.java`
-- `NonAmbiguousField/one/Parent2.java`
-- `QualifiedAccess/pack1/P2.java`
-- `StringConcat/access/PublicClass.java`
-- `StringConcat/access/Public_PublicClass.java`
-- `T4093617/T4093617.java`
-- `T4906100.java`
-- `T4994049/DeprecatedNOT.java`
-- `T5024091/T5024091.java`
-- `T6231246/T6231246.java`
-- `T6794959.java`
-- `T6956462/TestClass.java`
-- `T7120266.java`
-- `T7126754.java`
-- `T7142672/Test2.java`
-- `T7142672/Test3.java`
-- `T8029179/CompileErrorForValidBooleanExpTest.java`
-- `T8038975/a/A.java`
-- `T8171528/DuplicatedAnnotatedPackagesTest.java`
-- `UnterminatedLineComment.java`
-- `abstract/T1.java`
-- `abstract/U1.java`
-- `annotations/6214965/T6214965.java`
-- `annotations/6359949/T6359949.java`
-- `annotations/8145489/T8145489.java`
-- `annotations/8254023/T8254023.java`
-- `annotations/neg/InvalidPackageAnno.java`
-- `annotations/pos/OverrideOK.java`
-- `annotations/typeAnnotations/packageanno/mypackage/MyClass.java`
-- `api/6400303/Test2.java`
-- `api/6431435/p/B.java`
-- `api/6440528/package-info.java`
-- `classfiles/attributes/Synthetic/PackageInfoTest.java`
-- `classfiles/attributes/Synthetic/package_info_test/package-info.java`
-- `completionDeps/DepsAndDocLint.java`
-- `danglingDep/NoDepX.java`
-- `danglingDep/Test1.java`
-- `danglingDocComments/JBangException1.java`
-- `danglingDocComments/JBangException2.java`
-- `danglingDocComments/JBangException3.java`
-- `danglingDocComments/JBangExceptionTest.java`
-- `diags/examples/AddExportsWithRelease.java`
-- `diags/examples/AddOpensIgnored.java`
-- `diags/examples/AddReadsWithRelease.java`
-- `diags/examples/AuxiliaryClassWarning/ClassWithAuxiliary.java`
-- `diags/examples/BadEntity.java`
-- `diags/examples/BadInlineTag.java`
-- `diags/examples/BadNameForOption_Error.java`
-- `diags/examples/BadNameForOption_Warning.java`
-- `diags/examples/BadSourceFileHeader/sourcepath/p/A.java`
-- `diags/examples/BitShiftOutOfRange.java`
-- `diags/examples/CantExtendSealedInAnotherModule/CantExtendSealedInAnotherModule.java`
-- `diags/examples/CantExtendSealedInAnotherPkg/CantExtendSealedInAnotherPkg.java`
-- `diags/examples/ClassCantWrite.java`
-- `diags/examples/ConflictingExports/exported/Class.java`
-- `diags/examples/ConflictingExportsToModule/exported/Class.java`
-- `diags/examples/ConflictingOpens/exported/Class.java`
-- `diags/examples/ConflictingOpensToModule/opened/Class.java`
 
-... and 283 more.
+... and 1642 more.
 
 </details>

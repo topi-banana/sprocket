@@ -18,38 +18,42 @@
 <line x1="72" y1="86.00" x2="932" y2="86.00" stroke="#d0d7de" stroke-width="1" stroke-dasharray="3 4"/>
 <text x="62" y="90.00" font-size="11" text-anchor="end" fill="#57606a">100%</text>
 <line x1="72" y1="86" x2="72" y2="348" stroke="#57606a" stroke-width="1"/><line x1="72" y1="348" x2="932" y2="348" stroke="#57606a" stroke-width="1"/>
-<polyline fill="none" stroke="#1a7f37" stroke-width="2.5" stroke-dasharray="5 3" points="72.00,272.07 244.00,272.07 416.00,272.07 588.00,272.07 760.00,272.10 932.00,86.21"/>
-<polyline fill="none" stroke="#0969da" stroke-width="2.5" points="72.00,307.04 244.00,307.04 416.00,307.04 588.00,307.04 760.00,307.06 932.00,161.71"/>
+<polyline fill="none" stroke="#1a7f37" stroke-width="2.5" stroke-dasharray="5 3" points="72.00,272.07 215.33,272.07 358.67,272.07 502.00,272.07 645.33,272.10 788.67,86.21 932.00,86.21"/>
+<polyline fill="none" stroke="#0969da" stroke-width="2.5" points="72.00,307.04 215.33,307.04 358.67,307.04 502.00,307.04 645.33,307.06 788.67,161.71 932.00,162.68"/>
 <g><title>2026-12-23T06:44:42Z · commit 46953bd7 (dirty) · byte-exact 15.63% (383/2450) · compiled 28.98% (710/2450)</title>
 <circle cx="72.00" cy="272.07" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
 <circle cx="72.00" cy="307.04" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
 <g><title>2026-12-24T06:58:19Z · commit 77ce7388 · byte-exact 15.63% (383/2450) · compiled 28.98% (710/2450)</title>
-<circle cx="244.00" cy="272.07" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
-<circle cx="244.00" cy="307.04" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="215.33" cy="272.07" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="215.33" cy="307.04" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
 <g><title>2026-12-24T08:41:27Z · commit 21ae6e47 · byte-exact 15.63% (383/2450) · compiled 28.98% (710/2450)</title>
-<circle cx="416.00" cy="272.07" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
-<circle cx="416.00" cy="307.04" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="358.67" cy="272.07" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="358.67" cy="307.04" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
 <g><title>2026-12-24T10:09:11Z · commit 3532444b · byte-exact 15.63% (383/2450) · compiled 28.98% (710/2450)</title>
-<circle cx="588.00" cy="272.07" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
-<circle cx="588.00" cy="307.04" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="502.00" cy="272.07" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="502.00" cy="307.04" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
 <g><title>2026-12-24T14:15:52Z · commit 69bb92fd · byte-exact 15.63% (383/2451) · compiled 28.97% (710/2451)</title>
-<circle cx="760.00" cy="272.10" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
-<circle cx="760.00" cy="307.06" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="645.33" cy="272.10" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="645.33" cy="307.06" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
 <g><title>2026-12-23T16:11:56Z · commit 40808ca8 (dirty) · byte-exact 71.10% (1742/2450) · compiled 99.92% (2448/2450)</title>
-<circle cx="932.00" cy="86.21" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
-<circle cx="932.00" cy="161.71" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="788.67" cy="86.21" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="788.67" cy="161.71" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
-<text x="924.00" y="153.71" font-size="11" font-weight="600" text-anchor="end" fill="#0969da">71.10%</text>
+<g><title>2026-12-24T16:20:04Z · commit 5931e448 · byte-exact 70.73% (1733/2450) · compiled 99.92% (2448/2450)</title>
+<circle cx="932.00" cy="86.21" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="932.00" cy="162.68" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+</g>
+<text x="924.00" y="154.68" font-size="11" font-weight="600" text-anchor="end" fill="#0969da">70.73%</text>
 <text x="924.00" y="101.21" font-size="11" font-weight="600" text-anchor="end" fill="#1a7f37">99.92%</text>
 <text x="72.00" y="384" font-size="11" text-anchor="start" fill="#57606a">2026-12-23</text>
-<text x="416.00" y="384" font-size="11" text-anchor="middle" fill="#57606a">2026-12-24</text>
-<text x="760.00" y="384" font-size="11" text-anchor="middle" fill="#57606a">2026-12-24</text>
-<text x="932.00" y="384" font-size="11" text-anchor="end" fill="#57606a">2026-12-23</text>
+<text x="358.67" y="384" font-size="11" text-anchor="middle" fill="#57606a">2026-12-24</text>
+<text x="645.33" y="384" font-size="11" text-anchor="middle" fill="#57606a">2026-12-24</text>
+<text x="932.00" y="384" font-size="11" text-anchor="end" fill="#57606a">2026-12-24</text>
 <text x="502.0" y="408" font-size="11" text-anchor="middle" fill="#57606a">Recorded runs (newest at right)</text>
 </g>
 </svg>

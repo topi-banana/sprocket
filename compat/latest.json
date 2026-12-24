@@ -1,5 +1,5 @@
 {
-  "commit": "40808ca8a03b58af5f7c9c91390f668a4f49cfdda525668a64fc707c9bbb6250",
+  "commit": "5931e4484d1efd983da7ee262ee95a1b1163b0696c57ffa62b26b5545580f0d7",
   "compatible_files": [
     "4880220/T4880220.java",
     "4980495/static/p1/A1.java",
@@ -8,7 +8,6 @@
     "4980495/std/p2/A2.java",
     "5045412/Bar.java",
     "5045412/Foo.java",
-    "6257443/package-info.java",
     "6330997/T1.java",
     "6330997/T2.java",
     "6341866/Anno.java",
@@ -204,7 +203,6 @@
     "T5092545.java",
     "T6180021/Super.java",
     "T6231246/T6231246.java",
-    "T6232928/package-info.java",
     "T6241723.java",
     "T6265400.java",
     "T6266772.java",
@@ -247,8 +245,6 @@
     "T8151191/Anno.java",
     "T8171332/Processor.java",
     "T8171528/DuplicatedAnnotatedPackagesTest.java",
-    "T8171528/pkg1/package-info.java",
-    "T8171528/pkg2/package-info.java",
     "T8175235/InferenceRegressionTest01.java",
     "T8175794/MissingReturnConstraintTest.java",
     "T8176714/TimingOfMReferenceCheckingTest01.java",
@@ -328,7 +324,6 @@
     "annotations/pos/Z2.java",
     "annotations/pos/Z3.java",
     "annotations/pos/Z4.java",
-    "annotations/pos/package-info.java",
     "annotations/repeatingAnnotations/8029017/TypeUseTarget.java",
     "annotations/repeatingAnnotations/BasicRepeatingAnnotations.java",
     "annotations/repeatingAnnotations/CheckTargets.java",
@@ -389,7 +384,6 @@
     "annotations/typeAnnotations/referenceinfos/ReferenceInfoUtil.java",
     "api/6400303/Test1.java",
     "api/6400303/Test2.java",
-    "api/6431257/package-info.java",
     "api/6431435/p/B.java",
     "api/6452876/T6452876.java",
     "api/T6258271.java",
@@ -1564,9 +1558,7 @@
     "processing/6512707/TestEnum.java",
     "processing/6634138/Dummy.java",
     "processing/PackageInfo/ClassAnnotations/ClassAnnotations.java",
-    "processing/PackageInfo/ClassAnnotations/package-info.java",
     "processing/PackageInfo/Overwrite/Overwrite.java",
-    "processing/PackageInfo/Overwrite/package-info.java",
     "processing/ReportOnImportedModuleAnnotation/mods-src1/annotation/annotation/ModuleWarn.java",
     "processing/ReportOnImportedModuleAnnotation/mods-src1/processor/processor/ModuleWarnProcessor.java",
     "processing/environment/HelloWorld.java",
@@ -1577,7 +1569,6 @@
     "processing/errors/Foo.java",
     "processing/filer/foo/Foo.java",
     "processing/filer/foo/bar/FuBar.java",
-    "processing/filer/foo/bar/package-info.java",
     "processing/model/6194785/T6194785a.java",
     "processing/model/6341534/dir/Foo.java",
     "processing/model/LocalInAnonymous.java",
@@ -1751,7 +1742,7 @@
     "submodule": "vendor/openjdk",
     "total_files": 5685
   },
-  "dirty": true,
+  "dirty": false,
   "failure_samples": [
     {
       "class": "T4241573.class",
@@ -1792,6 +1783,14 @@
       "openjdk_length": 1382,
       "outcome": "class_bytes_mismatch",
       "sprocket_length": 1373
+    },
+    {
+      "class": "foo/package-info.class",
+      "file": "6257443/package-info.java",
+      "first_difference_offset": 9,
+      "openjdk_length": 174,
+      "outcome": "class_bytes_mismatch",
+      "sprocket_length": 193
     },
     {
       "class": "T6390045a.class",
@@ -1944,17 +1943,9 @@
       "openjdk_length": 1364,
       "outcome": "class_bytes_mismatch",
       "sprocket_length": 1299
-    },
-    {
-      "class": "T8167000$E.class",
-      "file": "8167000/T8167000.java",
-      "first_difference_offset": 9,
-      "openjdk_length": 501,
-      "outcome": "class_bytes_mismatch",
-      "sprocket_length": 440
     }
   ],
-  "generated_at": "2026-12-23T16:11:56Z",
+  "generated_at": "2026-12-24T16:20:04Z",
   "jdk": {
     "version": "openjdk version \"27.0.1.1\" 2026-11-17"
   },
@@ -1972,16 +1963,16 @@
   "schema_version": 1,
   "summary": {
     "builtin_compiled": 2448,
-    "compatibility_rate": 0.71102,
-    "compatible": 1742,
+    "compatibility_rate": 0.707347,
+    "compatible": 1733,
     "compile_rate": 0.999184,
     "outcomes": {
-      "class_bytes_mismatch": 682,
+      "class_bytes_mismatch": 691,
       "class_set_mismatch": 24,
-      "compatible": 1742,
-      "compile_failed": 1,
+      "compatible": 1733,
+      "compile_failed": 0,
       "compiler_crash": 0,
-      "compiler_timeout": 1
+      "compiler_timeout": 2
     },
     "reference_compiled": 2450,
     "total_files": 5685

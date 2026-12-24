@@ -18,19 +18,19 @@ from the compatibility denominator.
 | `.java` files scanned | 5685 |
 | OpenJDK `javac` compiled | 2450 |
 | `sprocket-javac` compiled | 2448 (99.92%) |
-| **Byte-for-byte identical** | **1742 (71.10%)** |
-| Latest run | 2026-12-23T16:11:56Z · `40808ca8a03b` (dirty working tree) |
+| **Byte-for-byte identical** | **1733 (70.73%)** |
+| Latest run | 2026-12-24T16:20:04Z · `5931e4484d1e` |
 
 ## Outcomes
 
 | Outcome | Files |
 | --- | ---: |
-| Byte-for-byte identical | 1742 |
-| Class bytes differ | 682 |
+| Byte-for-byte identical | 1733 |
+| Class bytes differ | 691 |
 | Class set differs | 24 |
-| Compile failed | 1 |
+| Compile failed | 0 |
 | Compiler crash | 0 |
-| Compiler timeout | 1 |
+| Compiler timeout | 2 |
 
 Rates use the OpenJDK-compiled file count as the denominator:
 
@@ -38,10 +38,10 @@ Rates use the OpenJDK-compiled file count as the denominator:
 - **Compatibility** — every emitted class file matches OpenJDK `javac` byte-for-byte.
 
 Full details and failure samples are recorded in `compat/latest.json`; history is
-stored in `compat/history.jsonl` (6 recorded run(s)).
+stored in `compat/history.jsonl` (7 recorded run(s)).
 
 <details>
-<summary>Byte-identical files (1742)</summary>
+<summary>Byte-identical files (1733)</summary>
 
 - `4880220/T4880220.java`
 - `4980495/static/p1/A1.java`
@@ -50,7 +50,6 @@ stored in `compat/history.jsonl` (6 recorded run(s)).
 - `4980495/std/p2/A2.java`
 - `5045412/Bar.java`
 - `5045412/Foo.java`
-- `6257443/package-info.java`
 - `6330997/T1.java`
 - `6330997/T2.java`
 - `6341866/Anno.java`
@@ -143,7 +142,8 @@ stored in `compat/history.jsonl` (6 recorded run(s)).
 - `Diagnostics/8295024/T8295024.java`
 - `DivByZero.java`
 - `DuplicateClass2.java`
+- `DuplicateImport.java`
 
-... and 1642 more.
+... and 1633 more.
 
 </details>

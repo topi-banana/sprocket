@@ -1,7 +1,8 @@
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use crate::jdk_table::{CLASSES, ClassInfo, FIELDS, FieldSig, METHODS, MethodSig};
+pub(crate) use crate::jdk_table::MethodSig;
+use crate::jdk_table::{CLASSES, ClassInfo, FIELDS, FieldSig, METHODS};
 
 pub(crate) fn find_method_exact(
     owner: &str,
@@ -36,13 +37,50 @@ pub(crate) fn find_method_exact(
     None
 }
 
-pub(crate) fn methods_named<'a>(
-    owner: &'a str,
-    name: &'a str,
-) -> impl Iterator<Item = &'static MethodSig> + 'a {
-    METHODS
-        .iter()
-        .filter(move |entry| entry.owner == owner && entry.name == name)
+fn method_start(owner: &str, name: &str) -> usize {
+    let mut low = 0usize;
+    let mut high = METHODS.len();
+    while low < high {
+        let mid = (low + high) / 2;
+        let entry = &METHODS[mid];
+        let key = (entry.owner, entry.name);
+        let target = (owner, name);
+        if key < target {
+            low = mid + 1;
+        } else {
+            high = mid;
+        }
+    }
+    low
+}
+
+pub(crate) fn methods_named(owner: &str, name: &str) -> core::slice::Iter<'static, MethodSig> {
+    let start = method_start(owner, name);
+    let mut end = start;
+    while end < METHODS.len() && METHODS[end].owner == owner && METHODS[end].name == name {
+        end += 1;
+    }
+    METHODS[start..end].iter()
+}
+
+pub(crate) fn methods_of(owner: &str) -> core::slice::Iter<'static, MethodSig> {
+    let mut low = 0usize;
+    let mut high = METHODS.len();
+    while low < high {
+        let mid = (low + high) / 2;
+        let entry = &METHODS[mid];
+        if entry.owner < owner {
+            low = mid + 1;
+        } else {
+            high = mid;
+        }
+    }
+    let start = low;
+    let mut end = start;
+    while end < METHODS.len() && METHODS[end].owner == owner {
+        end += 1;
+    }
+    METHODS[start..end].iter()
 }
 
 pub(crate) fn find_field(owner: &str, name: &str) -> Option<&'static FieldSig> {
@@ -60,6 +98,75 @@ pub(crate) fn find_field(owner: &str, name: &str) -> Option<&'static FieldSig> {
         }
     }
     None
+}
+
+pub(crate) fn class_info(internal: &str) -> Option<&'static ClassInfo> {
+    CLASSES.iter().find(|entry| entry.internal == internal)
+}
+
+pub(crate) fn is_interface(internal: &str) -> bool {
+    class_info(internal).is_some_and(|entry| entry.is_interface)
+}
+
+pub(crate) fn find_field_in_hierarchy(
+    owner: &str,
+    name: &str,
+) -> Option<&'static FieldSig> {
+    let mut visited = Vec::new();
+    let mut stack = Vec::new();
+    stack.push(owner.to_string());
+    while let Some(current) = stack.pop() {
+        if visited.iter().any(|entry: &String| entry == &current) {
+            continue;
+        }
+        visited.push(current.clone());
+        if let Some(field) = find_field(&current, name) {
+            return Some(field);
+        }
+        if let Some(info) = class_info(&current) {
+            if !info.super_name.is_empty() {
+                stack.push(info.super_name.to_string());
+            }
+            for interface in info.interfaces {
+                stack.push((*interface).to_string());
+            }
+        }
+    }
+    None
+}
+
+pub(crate) fn class_supertypes(owner: &str) -> Vec<&'static str> {
+    let mut result = Vec::new();
+    let mut visited: Vec<&'static str> = Vec::new();
+    let mut stack: Vec<&'static str> = Vec::new();
+    if let Some(info) = class_info(owner) {
+        stack.push(info.super_name);
+        stack.extend(info.interfaces.iter().copied());
+    }
+    while let Some(current) = stack.pop() {
+        if current.is_empty() || visited.contains(&current) {
+            continue;
+        }
+        visited.push(current);
+        result.push(current);
+        if let Some(info) = class_info(current) {
+            if !info.super_name.is_empty() {
+                stack.push(info.super_name);
+            }
+            stack.extend(info.interfaces.iter().copied());
+        }
+    }
+    result
+}
+
+pub(crate) fn is_subtype_name(sub: &str, sup: &str) -> bool {
+    if sub == sup {
+        return true;
+    }
+    if sup == "java/lang/Object" {
+        return true;
+    }
+    class_supertypes(sub).contains(&sup)
 }
 
 fn class_candidates(simple: &str) -> Vec<&'static ClassInfo> {

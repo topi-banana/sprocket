@@ -2,3 +2,4 @@
 	path = vendor/openjdk
 	url = https://github.com/openjdk/jdk.git
 	shallow = true
+	update = none

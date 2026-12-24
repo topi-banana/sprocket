@@ -1,5 +1,5 @@
 {
-  "commit": "46953bd70d549b20953e9a6007ed4f0257ae5a4f15a07775e50f2c52e02e5f83",
+  "commit": "77ce7388755100c67c6aa70df1357e96b97992f8d154cc53de84b0188d319e59",
   "compatible_files": [
     "4980495/static/p1/A1.java",
     "4980495/static/p2/A2.java",
@@ -392,7 +392,7 @@
     "submodule": "vendor/openjdk",
     "total_files": 5685
   },
-  "dirty": true,
+  "dirty": false,
   "failure_samples": [
     {
       "file": "4241573/T4241573.java",
@@ -532,7 +532,7 @@
       "outcome": "compile_failed"
     }
   ],
-  "generated_at": "2026-12-23T06:44:42Z",
+  "generated_at": "2026-12-24T06:58:19Z",
   "jdk": {
     "version": "openjdk version \"27.0.1.1\" 2026-11-17"
   },
@@ -557,9 +557,9 @@
       "class_bytes_mismatch": 327,
       "class_set_mismatch": 0,
       "compatible": 383,
-      "compile_failed": 1740,
+      "compile_failed": 1739,
       "compiler_crash": 0,
-      "compiler_timeout": 0
+      "compiler_timeout": 1
     },
     "reference_compiled": 2450,
     "total_files": 5685

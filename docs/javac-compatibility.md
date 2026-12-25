@@ -17,20 +17,20 @@ from the compatibility denominator.
 | JDK | openjdk version "27.0.1.1" 2026-11-17 |
 | `.java` files scanned | 5685 |
 | OpenJDK `javac` compiled | 2450 |
-| `sprocket-javac` compiled | 2448 (99.92%) |
-| **Byte-for-byte identical** | **1733 (70.73%)** |
-| Latest run | 2026-12-25T06:18:37Z · `cc993fc3acd3` |
+| `sprocket-javac` compiled | 2450 (100.00%) |
+| **Byte-for-byte identical** | **2267 (92.53%)** |
+| Latest run | 2026-12-25T07:59:29Z · `6dd81a464340` |
 
 ## Outcomes
 
 | Outcome | Files |
 | --- | ---: |
-| Byte-for-byte identical | 1733 |
-| Class bytes differ | 691 |
-| Class set differs | 24 |
+| Byte-for-byte identical | 2267 |
+| Class bytes differ | 183 |
+| Class set differs | 0 |
 | Compile failed | 0 |
 | Compiler crash | 0 |
-| Compiler timeout | 2 |
+| Compiler timeout | 0 |
 
 Rates use the OpenJDK-compiled file count as the denominator:
 
@@ -38,26 +38,33 @@ Rates use the OpenJDK-compiled file count as the denominator:
 - **Compatibility** — every emitted class file matches OpenJDK `javac` byte-for-byte.
 
 Full details and failure samples are recorded in `compat/latest.json`; history is
-stored in `compat/history.jsonl` (9 recorded run(s)).
+stored in `compat/history.jsonl` (10 recorded run(s)).
 
 <details>
-<summary>Byte-identical files (1733)</summary>
+<summary>Byte-identical files (2267)</summary>
 
+- `4241573/T4241573.java`
 - `4880220/T4880220.java`
+- `4917091/Test255.java`
 - `4980495/static/p1/A1.java`
 - `4980495/static/p2/A2.java`
 - `4980495/std/p1/A1.java`
 - `4980495/std/p2/A2.java`
 - `5045412/Bar.java`
 - `5045412/Foo.java`
+- `6199662/Tree.java`
+- `6257443/T6257443.java`
+- `6257443/package-info.java`
 - `6330997/T1.java`
 - `6330997/T2.java`
 - `6341866/Anno.java`
 - `6341866/B.java`
 - `6342411/a/Base.java`
+- `6390045/T6390045a.java`
 - `6390045/T6390045b.java`
 - `6394683/B.java`
 - `6394683/T6394683.java`
+- `6400872/T6400872.java`
 - `6402516/A.java`
 - `6402516/TestClass.java`
 - `6402516/TestLocalElements.java`
@@ -65,36 +72,51 @@ stored in `compat/history.jsonl` (9 recorded run(s)).
 - `6403424/A.java`
 - `6508981/p/A.java`
 - `6520152/T.java`
+- `6520152/T6520152.java`
+- `6521805/T6521805b.java`
 - `6521805/T6521805c.java`
 - `6521805/T6521805e.java`
+- `6521805/p/Outer.java`
 - `6563143/EqualsHashCodeWarningTest.java`
 - `6627362/x/E.java`
 - `6668794/badClass/A.java`
+- `6668794/badClass/Test.java`
 - `6668794/badSource/p/A.java`
 - `6734819/T6734819a.java`
 - `6734819/T6734819b.java`
 - `6758789/T6758789b.java`
 - `6835430/A.java`
+- `6863465/TestCircularClassfile.java`
 - `6902720/E1.java`
 - `6902720/E2.java`
 - `6917288/GraphicalInstaller.java`
+- `6917288/GraphicalInstallerTest.java`
+- `6917288/T6917288.java`
 - `6948381/T6948381.java`
 - `6996626/pack1/Symbol.java`
 - `7003595/T7003595b.java`
+- `7023703/T7023703pos.java`
 - `7079713/TestCircularClassfile.java`
 - `7129225/Anno.java`
+- `7142086/T7142086.java`
+- `7144981/IgnoreIgnorableCharactersInInput.java`
 - `7153958/pkg/ClassToBeStaticallyImportedA.java`
 - `7153958/pkg/ClassToBeStaticallyImportedB.java`
 - `7182350/T7182350.java`
+- `8005931/CheckACC_STRICTFlagOnPkgAccessClassTest.java`
+- `8074306/TestSyntheticNullChecks.java`
 - `8133247/p/I.java`
+- `8167000/T8167000.java`
 - `8230827/T8230827.java`
 - `8245153/T8245153.java`
 - `8351232/Anno.java`
 - `8351232/Intf1.java`
 - `AbstractOverride.java`
 - `AccessMethods/BitwiseAssignment.java`
+- `AccessMethods/ConstructorAccess.java`
 - `AccessMethods/InternalHandshake.java`
 - `AccessMethods/LateAddition.java`
+- `AccessMethods/UplevelPrivateConstants.java`
 - `AddReferenceThis.java`
 - `AnonClsInIntf.java`
 - `AnonInnerException_1.java`
@@ -110,40 +132,18 @@ stored in `compat/history.jsonl` (9 recorded run(s)).
 - `AnonymousType.java`
 - `ArrayCast.java`
 - `BadBreak.java`
-- `BadOptimization/DeadCode2.java`
+- `BadOptimization/DeadCode1.java`
+- `BadOptimization/DeadCode3.java`
+- `BadOptimization/DeadCode4.java`
+- `BadOptimization/DeadCode5.java`
 - `BadOptimization/DeadCode6.java`
 - `BadOptimization/Switch1.java`
 - `BadOptimization/Switch2.java`
 - `BoolArray.java`
+- `CastInterface2Array.java`
+- `CheckNoClassCastException.java`
 - `ClassCycle/ClassCycle1a.java`
-- `ClassCycle/ClassCycle2a.java`
-- `ClassCycle/ClassCycle3a.java`
-- `ClassFileModifiers/ClassModifiers.java`
-- `ClassFileModifiers/MemberModifiers.java`
-- `ClassLiterals/InnerClassLiterals.java`
-- `ClassLiterals/LiteralInterface_1.java`
-- `ClassLiterals/LiteralInterface_2.java`
-- `ClassLiterals/evalinit/ClassLiteralEvalInit.java`
-- `ClassLiterals/p1/C.java`
-- `ClassModifiers/InterfaceAndInnerClsCtor.java`
-- `Closure3.java`
-- `Closure4.java`
-- `Closure6.java`
-- `ConstantValues/test_ff1.java`
-- `ConstantValues/test_ff2.java`
-- `CyclicInheritance2.java`
-- `CyclicInheritance4.java`
-- `CyclicInheritance6/Main.java`
-- `DefiniteAssignment/DefAssignAfterThis_2.java`
-- `DefiniteAssignment/DefAssignNestedArg.java`
-- `DefiniteAssignment/T4718134.java`
-- `DefiniteAssignment/T4721998.java`
-- `DepParam.java`
-- `Diagnostics/8295024/T8295024.java`
-- `DivByZero.java`
-- `DuplicateClass2.java`
-- `DuplicateImport.java`
 
-... and 1633 more.
+... and 2167 more.
 
 </details>

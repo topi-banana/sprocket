@@ -19,7 +19,7 @@ from the compatibility denominator.
 | OpenJDK `javac` compiled | 2450 |
 | `sprocket-javac` compiled | 2450 (100.00%) |
 | **Byte-for-byte identical** | **2267 (92.53%)** |
-| Latest run | 2026-12-25T09:03:46Z · `f84f9eca7dfd` |
+| Latest run | 2026-12-25T11:22:51Z · `4385dccef595` |
 
 ## Outcomes
 
@@ -38,7 +38,7 @@ Rates use the OpenJDK-compiled file count as the denominator:
 - **Compatibility** — every emitted class file matches OpenJDK `javac` byte-for-byte.
 
 Full details and failure samples are recorded in `compat/latest.json`; history is
-stored in `compat/history.jsonl` (12 recorded run(s)).
+stored in `compat/history.jsonl` (13 recorded run(s)).
 
 <details>
 <summary>Byte-identical files (2267)</summary>

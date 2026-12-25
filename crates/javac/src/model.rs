@@ -125,6 +125,7 @@ pub(crate) struct FieldDecl {
     pub ty: JType,
     pub flags: u16,
     pub constant: Option<ConstValue>,
+    pub constant_init: Option<Expr>,
     pub signature: Option<String>,
     pub annotations: Vec<AnnotationDecl>,
     pub invisible_annotations: Vec<AnnotationDecl>,
@@ -138,6 +139,8 @@ pub(crate) struct Param {
     pub synthetic: bool,
     pub synthetic_flags: u16,
     pub param_flags: u16,
+    pub annotations: Vec<AnnotationDecl>,
+    pub invisible_annotations: Vec<AnnotationDecl>,
 }
 
 #[derive(Debug, Clone)]
@@ -149,6 +152,24 @@ pub(crate) struct BridgeInfo {
     pub target_return_ty: JType,
     pub return_cast: Option<JType>,
     pub is_special: bool,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) enum AccessorKind {
+    FieldGet,
+    FieldAssign,
+    FieldBinary(AssignOp),
+    MethodCall,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct AccessorInfo {
+    pub acc_owner: String,
+    pub member_owner: String,
+    pub member_name: String,
+    pub member_desc: String,
+    pub member_ty: JType,
+    pub kind: AccessorKind,
 }
 
 #[derive(Debug, Clone)]
@@ -171,6 +192,22 @@ pub(crate) struct MethodDecl {
     pub annotation_default: Option<AnnotationValue>,
     pub enum_synthetic: u8,
     pub bridge: Option<BridgeInfo>,
+    pub accessor: Option<AccessorInfo>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct EnumSwitchMapInfo {
+    pub enum_name: String,
+    pub field_name: String,
+    pub constants: Vec<(String, i32)>,
+    pub line: u32,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct CaptureVar {
+    pub source: String,
+    pub field: String,
+    pub ty: JType,
 }
 
 #[derive(Debug, Clone)]
@@ -186,6 +223,7 @@ pub(crate) struct ClassDecl {
     pub static_init: Vec<InitItem>,
     pub instance_init: Vec<InitItem>,
     pub line: u32,
+    pub start_line: u32,
     pub source_file: String,
     pub package: String,
     pub imports: BTreeMap<String, String>,
@@ -206,8 +244,13 @@ pub(crate) struct ClassDecl {
     pub nest_members: Vec<String>,
     pub enum_constants: Vec<EnumConstantInfo>,
     pub has_assertions: bool,
+    pub assertions_disabled_owner: Option<String>,
+    pub assertions_status_class: Option<String>,
     pub is_local: bool,
     pub enclosing_method: Option<(String, String, String)>,
+    pub enum_switch_maps: Vec<EnumSwitchMapInfo>,
+    pub captured_vars: Vec<CaptureVar>,
+    pub local_constants: BTreeMap<String, (JType, ConstValue)>,
 }
 
 #[derive(Debug, Clone)]
@@ -231,6 +274,7 @@ pub(crate) enum InitItem {
 #[derive(Debug, Clone)]
 pub(crate) struct Block {
     pub statements: Vec<Stmt>,
+    pub line: u32,
     pub closing_line: u32,
 }
 
@@ -241,6 +285,7 @@ pub(crate) enum Stmt {
         ty: JType,
         declarations: Vec<LocalDeclaration>,
         line: u32,
+        flags: u16,
     },
     Expr {
         expr: Expr,
@@ -308,7 +353,7 @@ pub(crate) enum Stmt {
         message: Option<Expr>,
         line: u32,
     },
-    Empty,
+    Empty(u32),
 }
 
 #[derive(Debug, Clone)]
@@ -328,6 +373,7 @@ pub(crate) struct ResourceDecl {
 #[derive(Debug, Clone)]
 pub(crate) struct CatchClause {
     pub ty: JType,
+    pub types: Vec<JType>,
     pub name: String,
     pub body: Block,
     pub line: u32,
@@ -410,6 +456,7 @@ pub(crate) enum Expr {
     Field {
         receiver: Box<Expr>,
         name: String,
+        type_args: Vec<JType>,
         line: u32,
     },
     Call {
@@ -478,6 +525,37 @@ pub(crate) enum Expr {
 }
 
 impl Expr {
+    pub(crate) fn line_mut(&mut self) -> &mut u32 {
+        match self {
+            Self::IntLit(_, line)
+            | Self::LongLit(_, line)
+            | Self::FloatLit(_, line)
+            | Self::DoubleLit(_, line)
+            | Self::CharLit(_, line)
+            | Self::BoolLit(_, line)
+            | Self::StringLit(_, line)
+            | Self::NullLit(line)
+            | Self::Name(_, line)
+            | Self::This(line)
+            | Self::Super(line)
+            | Self::QualifiedThis(_, line)
+            | Self::QualifiedSuper(_, line)
+            | Self::Field { line, .. }
+            | Self::Call { line, .. }
+            | Self::New { line, .. }
+            | Self::ClassLit { line, .. }
+            | Self::NewArray { line, .. }
+            | Self::ArrayAccess { line, .. }
+            | Self::ArrayInit { line, .. }
+            | Self::Instanceof { line, .. }
+            | Self::Unary { line, .. }
+            | Self::Binary { line, .. }
+            | Self::Assign { line, .. }
+            | Self::Ternary { line, .. }
+            | Self::Cast { line, .. } => line,
+        }
+    }
+
     pub(crate) const fn line(&self) -> u32 {
         match self {
             Self::IntLit(_, line)
@@ -510,6 +588,12 @@ impl Expr {
     }
 }
 
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SourceTypeMeta {
+    pub type_params: Vec<String>,
+    pub static_nested: bool,
+}
+
 pub(crate) struct TypeResolver {
     pub package: String,
     pub imports: BTreeMap<String, String>,
@@ -521,6 +605,7 @@ pub(crate) struct TypeResolver {
     pub array_annotation_elements: BTreeSet<String>,
     pub interface_types: BTreeSet<String>,
     pub repeatable_containers: BTreeMap<String, String>,
+    pub type_meta: BTreeMap<String, SourceTypeMeta>,
 }
 
 impl TypeResolver {
@@ -536,6 +621,7 @@ impl TypeResolver {
             array_annotation_elements: BTreeSet::new(),
             interface_types: BTreeSet::new(),
             repeatable_containers: BTreeMap::new(),
+            type_meta: BTreeMap::new(),
         }
     }
 
@@ -688,9 +774,11 @@ fn resolve_simple_type_name(
 
 pub(crate) struct LineMap {
     starts: Vec<usize>,
+    mapped: Option<Vec<u32>>,
 }
 
 impl LineMap {
+    #[allow(dead_code)]
     pub(crate) fn new(source: &str) -> Self {
         let mut starts = vec![0usize];
         for (index, byte) in source.bytes().enumerate() {
@@ -698,10 +786,27 @@ impl LineMap {
                 starts.push(index + 1);
             }
         }
-        Self { starts }
+        Self {
+            starts,
+            mapped: None,
+        }
+    }
+
+    pub(crate) fn from_mapped(mapped: Vec<u32>) -> Self {
+        Self {
+            starts: Vec::new(),
+            mapped: Some(mapped),
+        }
     }
 
     pub(crate) fn line(&self, offset: usize) -> u32 {
+        if let Some(mapped) = &self.mapped {
+            return mapped
+                .get(offset)
+                .copied()
+                .or_else(|| mapped.last().copied())
+                .unwrap_or(1);
+        }
         let index = self
             .starts
             .partition_point(|&start| start <= offset)
@@ -719,11 +824,15 @@ pub(crate) struct ExtractContext<'a> {
     pub type_var_erasures: BTreeMap<String, JType>,
     pub source: &'a str,
     pub current_class: String,
+    pub current_depth: u32,
+    pub current_this_level: u32,
     pub current_nest_root: String,
     pub current_method: Option<(String, String, bool)>,
     pub local_class_counts: BTreeMap<String, usize>,
     pub local_classes: Vec<ClassDecl>,
     pub local_types: BTreeMap<String, String>,
+    pub generic_enclosing_classes: BTreeSet<String>,
+    pub type_supers: BTreeMap<String, (String, Vec<String>)>,
 }
 
 #[derive(Debug, Clone)]
@@ -750,6 +859,7 @@ pub(crate) fn collect_type_names(
     root: &SyntaxNode,
     package: &str,
     declared: &mut BTreeMap<String, String>,
+    meta: &mut BTreeMap<String, SourceTypeMeta>,
 ) {
     let prefix = if package.is_empty() {
         String::new()
@@ -761,7 +871,7 @@ pub(crate) fn collect_type_names(
             continue;
         };
         if node.kind() == SyntaxKind::TypeDecl {
-            collect_type_decl_names(node, &prefix, "", declared);
+            collect_type_decl_names(node, &prefix, "", false, declared, meta);
         }
     }
 }
@@ -770,7 +880,9 @@ fn collect_type_decl_names(
     node: &SyntaxNode,
     prefix: &str,
     source_path: &str,
+    parent_is_interface: bool,
     declared: &mut BTreeMap<String, String>,
+    meta: &mut BTreeMap<String, SourceTypeMeta>,
 ) {
     let Some(concrete) = node.first_child_node() else {
         return;
@@ -794,10 +906,39 @@ fn collect_type_decl_names(
     } else {
         format!("{prefix}{}${simple}", source_path.replace('.', "$"))
     };
-    declared.insert(simple.clone(), internal.clone());
-    if !source_path.is_empty() {
+    if source_path.is_empty() {
+        declared.insert(simple.clone(), internal.clone());
+    } else {
+        declared
+            .entry(simple.clone())
+            .or_insert_with(|| internal.clone());
         declared.insert(format!("{source_path}.{simple}"), internal.clone());
     }
+    let modifiers = parse_modifiers(concrete);
+    let kind_static = matches!(
+        concrete.kind(),
+        SyntaxKind::InterfaceDecl
+            | SyntaxKind::AnnotationTypeDecl
+            | SyntaxKind::EnumDecl
+            | SyntaxKind::RecordDecl
+    );
+    let static_nested =
+        source_path.is_empty() || parent_is_interface || kind_static || modifiers & ACC_STATIC != 0;
+    let mut type_params = Vec::new();
+    if let Some(list) = concrete.child_node(SyntaxKind::TypeParamList) {
+        for param in list.children_nodes(SyntaxKind::TypeParam) {
+            if let Some(token) = param.child_token(SyntaxKind::Ident) {
+                type_params.push(token.text().to_string());
+            }
+        }
+    }
+    meta.insert(
+        internal.clone(),
+        SourceTypeMeta {
+            type_params,
+            static_nested,
+        },
+    );
     let body = concrete
         .child_node(SyntaxKind::ClassBody)
         .or_else(|| concrete.child_node(SyntaxKind::EnumBody));
@@ -809,17 +950,30 @@ fn collect_type_decl_names(
     } else {
         format!("{source_path}.{simple}")
     };
+    let is_interface = matches!(
+        concrete.kind(),
+        SyntaxKind::InterfaceDecl | SyntaxKind::AnnotationTypeDecl
+    );
     for member in body.children_nodes(SyntaxKind::Member) {
         if let Some(member_node) = member.first_child_node()
             && member_node.kind() == SyntaxKind::TypeDecl
         {
-            collect_type_decl_names(member_node, prefix, &next_path, declared);
+            collect_type_decl_names(
+                member_node,
+                prefix,
+                &next_path,
+                is_interface,
+                declared,
+                meta,
+            );
         }
     }
 }
 
 struct NestedOuter {
     internal: String,
+    depth: u32,
+    this_level: u32,
     nest_root: String,
     parent_is_interface: bool,
     local: bool,
@@ -883,11 +1037,15 @@ pub(crate) fn extract_compilation_unit(
             type_var_erasures: BTreeMap::new(),
             source: source_text,
             current_class: String::new(),
+            current_depth: 0,
+            current_this_level: 0,
             current_nest_root: String::new(),
             current_method: None,
             local_class_counts: BTreeMap::new(),
             local_classes: Vec::new(),
             local_types: BTreeMap::new(),
+            generic_enclosing_classes: BTreeSet::new(),
+            type_supers: BTreeMap::new(),
         };
         let mut nested = Vec::new();
         let extracted = match concrete.kind() {
@@ -920,18 +1078,17 @@ pub(crate) fn extract_compilation_unit(
         let local_classes = core::mem::take(&mut ctx.local_classes);
         nested.extend(local_classes);
         if let Some(mut class) = extracted {
-            let mut members: Vec<String> = nested
-                .iter()
-                .filter(|child| child.nest_host.as_deref() == Some(class.internal_name.as_str()))
-                .map(|child| child.internal_name.clone())
-                .collect();
-            members.reverse();
+            let mut members = Vec::new();
+            list_nested_order(&class.internal_name, &nested, &mut members);
             class.nest_members = members;
             classes.push(class);
             classes.extend(nested);
         }
     }
-    if classes.is_empty()
+    let is_package_info = source_file == "package-info.java";
+    let package_has_annotations = !root.children_nodes(SyntaxKind::Annotation).is_empty();
+    if is_package_info
+        && package_has_annotations
         && let Some(package_node) = root.child_node(SyntaxKind::PackageDecl)
     {
         let mut ctx = ExtractContext {
@@ -943,20 +1100,20 @@ pub(crate) fn extract_compilation_unit(
             type_var_erasures: BTreeMap::new(),
             source: source_text,
             current_class: String::new(),
+            current_depth: 0,
+            current_this_level: 0,
             current_nest_root: String::new(),
             current_method: None,
             local_class_counts: BTreeMap::new(),
             local_classes: Vec::new(),
             local_types: BTreeMap::new(),
+            generic_enclosing_classes: BTreeSet::new(),
+            type_supers: BTreeMap::new(),
         };
         let mut visible = Vec::new();
         let mut invisible = Vec::new();
-        let mut deprecated = false;
         for annotation in root.children_nodes(SyntaxKind::Annotation) {
             if let Some(decl) = extract_annotation_decl(&annotation, &mut ctx) {
-                if decl.descriptor == "Ljava/lang/Deprecated;" {
-                    deprecated = true;
-                }
                 let internal = decl
                     .descriptor
                     .strip_prefix('L')
@@ -988,6 +1145,7 @@ pub(crate) fn extract_compilation_unit(
             static_init: Vec::new(),
             instance_init: Vec::new(),
             line,
+            start_line: line,
             source_file: source_file.clone(),
             package: ctx.resolver.package.clone(),
             imports: ctx.resolver.imports.clone(),
@@ -998,7 +1156,7 @@ pub(crate) fn extract_compilation_unit(
             signature: None,
             annotations: visible,
             invisible_annotations: invisible,
-            deprecated,
+            deprecated: false,
             outer: None,
             outer_field: None,
             needs_outer_field: false,
@@ -1008,11 +1166,316 @@ pub(crate) fn extract_compilation_unit(
             nest_members: Vec::new(),
             enum_constants: Vec::new(),
             has_assertions: false,
+            assertions_disabled_owner: None,
+            assertions_status_class: None,
             is_local: false,
             enclosing_method: None,
+            enum_switch_maps: Vec::new(),
+            captured_vars: Vec::new(),
+            local_constants: BTreeMap::new(),
         });
     }
+    // Synthetic assertion helper classes for interfaces with assertions.
+    let mut group_start = 0usize;
+    while group_start < classes.len() {
+        let top_internal = classes[group_start].internal_name.clone();
+        let mut group_end = group_start + 1;
+        while group_end < classes.len() {
+            let owned = classes[group_end]
+                .nest_host
+                .as_deref()
+                .is_some_and(|host| host == top_internal)
+                || classes[group_end].outer.as_deref().is_some_and(|outer| {
+                    outer == top_internal || outer.starts_with(&format!("{top_internal}$"))
+                });
+            if !owned {
+                break;
+            }
+            group_end += 1;
+        }
+        let mut first_line: Option<u32> = None;
+        for class in &classes[group_start..group_end] {
+            if class.flags & ACC_INTERFACE != 0 && class.has_assertions {
+                if let Some(line) = first_assert_line_class(class) {
+                    first_line = Some(first_line.map_or(line, |old| old.min(line)));
+                }
+            }
+        }
+        if let Some(line) = first_line {
+            let mut suffix = 1usize;
+            let helper_internal = loop {
+                let candidate = format!("{top_internal}${suffix}");
+                if classes.iter().any(|class| class.internal_name == candidate) {
+                    suffix += 1;
+                } else {
+                    break candidate;
+                }
+            };
+            let template = classes[group_start].clone();
+            for class in classes[group_start..group_end].iter_mut() {
+                if class.flags & ACC_INTERFACE != 0 && class.has_assertions {
+                    class.assertions_disabled_owner = Some(helper_internal.clone());
+                }
+            }
+            classes[group_start]
+                .nest_members
+                .insert(0, helper_internal.clone());
+            classes.push(ClassDecl {
+                name: String::new(),
+                internal_name: helper_internal.clone(),
+                flags: ACC_SUPER | ACC_SYNTHETIC,
+                super_name: "java/lang/Object".into(),
+                interfaces: Vec::new(),
+                fields: vec![FieldDecl {
+                    name: "$assertionsDisabled".into(),
+                    ty: JType::Boolean,
+                    flags: ACC_STATIC | ACC_FINAL | ACC_SYNTHETIC,
+                    constant: None,
+                    constant_init: None,
+                    signature: None,
+                    annotations: Vec::new(),
+                    invisible_annotations: Vec::new(),
+                    deprecated: false,
+                }],
+                methods: Vec::new(),
+                static_init: Vec::new(),
+                instance_init: Vec::new(),
+                line,
+                start_line: line,
+                source_file: template.source_file.clone(),
+                package: template.package.clone(),
+                imports: template.imports.clone(),
+                wildcard_imports: template.wildcard_imports.clone(),
+                declared: template.declared.clone(),
+                static_imports: template.static_imports.clone(),
+                static_wildcard_imports: template.static_wildcard_imports.clone(),
+                signature: None,
+                annotations: Vec::new(),
+                invisible_annotations: Vec::new(),
+                deprecated: false,
+                outer: Some(top_internal.clone()),
+                outer_field: None,
+                needs_outer_field: false,
+                inner_name: Some(String::new()),
+                inner_flags: ACC_STATIC | ACC_SYNTHETIC,
+                nest_host: Some(top_internal.clone()),
+                nest_members: Vec::new(),
+                enum_constants: Vec::new(),
+                has_assertions: true,
+                assertions_disabled_owner: None,
+                assertions_status_class: Some(top_internal.clone()),
+                is_local: true,
+                enclosing_method: Some((top_internal.clone(), String::new(), String::new())),
+                enum_switch_maps: Vec::new(),
+                captured_vars: Vec::new(),
+                local_constants: BTreeMap::new(),
+            });
+        }
+        group_start = group_end;
+    }
     classes
+}
+
+fn list_nested_order(parent: &str, nested: &[ClassDecl], out: &mut Vec<String>) {
+    let mut members: Vec<usize> = nested
+        .iter()
+        .enumerate()
+        .filter(|(_, child)| !child.is_local && child.outer.as_deref() == Some(parent))
+        .map(|(index, _)| index)
+        .collect();
+    members.reverse();
+    for index in members {
+        let child = &nested[index];
+        out.push(child.internal_name.clone());
+        list_nested_order(&child.internal_name, nested, out);
+    }
+    let mut locals: Vec<usize> = nested
+        .iter()
+        .enumerate()
+        .filter(|(_, child)| child.is_local && child.outer.as_deref() == Some(parent))
+        .map(|(index, _)| index)
+        .collect();
+    locals.reverse();
+    for index in locals {
+        let child = &nested[index];
+        out.push(child.internal_name.clone());
+        list_nested_order(&child.internal_name, nested, out);
+    }
+}
+
+fn first_assert_line_class(class: &ClassDecl) -> Option<u32> {
+    let mut result: Option<u32> = None;
+    let mut consider = |line: u32| {
+        result = Some(result.map_or(line, |old| old.min(line)));
+    };
+    for method in &class.methods {
+        if let Some(body) = &method.body {
+            first_assert_line_block(body, &mut consider);
+        }
+    }
+    for item in class.static_init.iter().chain(class.instance_init.iter()) {
+        match item {
+            InitItem::Block(block) => first_assert_line_block(block, &mut consider),
+            InitItem::Field { expr, .. } => first_assert_line_expr(expr, &mut consider),
+        }
+    }
+    result
+}
+
+fn first_assert_line_block(block: &Block, consider: &mut impl FnMut(u32)) {
+    for statement in &block.statements {
+        first_assert_line_stmt(statement, consider);
+    }
+}
+
+fn first_assert_line_stmt(statement: &Stmt, consider: &mut impl FnMut(u32)) {
+    match statement {
+        Stmt::Block(block) => first_assert_line_block(block, consider),
+        Stmt::LocalVar { declarations, .. } => {
+            for declaration in declarations {
+                if let Some(init) = &declaration.init {
+                    first_assert_line_expr(init, consider);
+                }
+            }
+        }
+        Stmt::Expr { expr, .. } => first_assert_line_expr(expr, consider),
+        Stmt::Return { value, .. } => {
+            if let Some(value) = value {
+                first_assert_line_expr(value, consider);
+            }
+        }
+        Stmt::If {
+            cond,
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            first_assert_line_expr(cond, consider);
+            first_assert_line_stmt(then_branch, consider);
+            if let Some(branch) = else_branch {
+                first_assert_line_stmt(branch, consider);
+            }
+        }
+        Stmt::While { cond, body, .. } => {
+            first_assert_line_expr(cond, consider);
+            first_assert_line_stmt(body, consider);
+        }
+        Stmt::DoWhile { body, cond, .. } => {
+            first_assert_line_stmt(body, consider);
+            first_assert_line_expr(cond, consider);
+        }
+        Stmt::For {
+            init,
+            cond,
+            update,
+            body,
+            ..
+        } => {
+            for stmt in init {
+                first_assert_line_stmt(stmt, consider);
+            }
+            if let Some(cond) = cond {
+                first_assert_line_expr(cond, consider);
+            }
+            for expr in update {
+                first_assert_line_expr(expr, consider);
+            }
+            first_assert_line_stmt(body, consider);
+        }
+        Stmt::EnhancedFor { iterable, body, .. } => {
+            first_assert_line_expr(iterable, consider);
+            first_assert_line_stmt(body, consider);
+        }
+        Stmt::Throw { value, .. } => first_assert_line_expr(value, consider),
+        Stmt::Try {
+            body,
+            catches,
+            finally,
+            ..
+        } => {
+            first_assert_line_block(body, consider);
+            for clause in catches {
+                first_assert_line_block(&clause.body, consider);
+            }
+            if let Some(block) = finally {
+                first_assert_line_block(block, consider);
+            }
+        }
+        Stmt::Switch {
+            selector, cases, ..
+        } => {
+            first_assert_line_expr(selector, consider);
+            for case in cases {
+                for stmt in &case.statements {
+                    first_assert_line_stmt(stmt, consider);
+                }
+            }
+        }
+        Stmt::Assert { line, .. } => consider(*line),
+        Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Empty(_) => {}
+    }
+}
+
+fn first_assert_line_expr(expr: &Expr, _consider: &mut impl FnMut(u32)) {
+    match expr {
+        Expr::Field { receiver, .. } => first_assert_line_expr(receiver, _consider),
+        Expr::Call { callee, args, .. } => {
+            first_assert_line_expr(callee, _consider);
+            for arg in args {
+                first_assert_line_expr(arg, _consider);
+            }
+        }
+        Expr::New { receiver, args, .. } => {
+            if let Some(receiver) = receiver {
+                first_assert_line_expr(receiver, _consider);
+            }
+            for arg in args {
+                first_assert_line_expr(arg, _consider);
+            }
+        }
+        Expr::NewArray { dims, init, .. } => {
+            for dim in dims.iter().flatten() {
+                first_assert_line_expr(dim, _consider);
+            }
+            if let Some(items) = init {
+                for item in items {
+                    first_assert_line_expr(item, _consider);
+                }
+            }
+        }
+        Expr::ArrayAccess { array, index, .. } => {
+            first_assert_line_expr(array, _consider);
+            first_assert_line_expr(index, _consider);
+        }
+        Expr::ArrayInit { elements, .. } => {
+            for element in elements {
+                first_assert_line_expr(element, _consider);
+            }
+        }
+        Expr::Instanceof { value, .. } => first_assert_line_expr(value, _consider),
+        Expr::Unary { expr, .. } | Expr::Cast { expr, .. } => {
+            first_assert_line_expr(expr, _consider)
+        }
+        Expr::Binary { lhs, rhs, .. } => {
+            first_assert_line_expr(lhs, _consider);
+            first_assert_line_expr(rhs, _consider);
+        }
+        Expr::Assign { lhs, rhs, .. } => {
+            first_assert_line_expr(lhs, _consider);
+            first_assert_line_expr(rhs, _consider);
+        }
+        Expr::Ternary {
+            cond,
+            then_expr,
+            else_expr,
+            ..
+        } => {
+            first_assert_line_expr(cond, _consider);
+            first_assert_line_expr(then_expr, _consider);
+            first_assert_line_expr(else_expr, _consider);
+        }
+        _ => {}
+    }
 }
 
 pub(crate) fn collect_annotation_retentions(
@@ -1185,37 +1648,31 @@ fn group_repeatable_annotations(
         return annotations;
     }
     let mut result = Vec::new();
-    let mut index = 0;
-    while index < annotations.len() {
-        let annotation = &annotations[index];
-        if let Some(container) = ctx
-            .resolver
-            .repeatable_containers
-            .get(&annotation.descriptor)
-        {
-            let count = annotations[index..]
+    let mut emitted: Vec<String> = Vec::new();
+    for annotation in &annotations {
+        let descriptor = &annotation.descriptor;
+        if emitted.iter().any(|item| item == descriptor) {
+            continue;
+        }
+        emitted.push(descriptor.clone());
+        if let Some(container) = ctx.resolver.repeatable_containers.get(descriptor) {
+            let matching: Vec<&AnnotationDecl> = annotations
                 .iter()
-                .filter(|item| item.descriptor == annotation.descriptor)
-                .count();
-            if count > 1 {
-                let mut items = Vec::new();
-                let mut cursor = index;
-                while cursor < annotations.len() {
-                    if annotations[cursor].descriptor == annotation.descriptor {
-                        items.push(AnnotationValue::Annotation(annotations[cursor].clone()));
-                    }
-                    cursor += 1;
-                }
+                .filter(|item| &item.descriptor == descriptor)
+                .collect();
+            if matching.len() > 1 {
+                let items = matching
+                    .iter()
+                    .map(|item| AnnotationValue::Annotation((*item).clone()))
+                    .collect();
                 result.push(AnnotationDecl {
                     descriptor: container.clone(),
                     values: alloc::vec![(String::from("value"), AnnotationValue::Array(items),)],
                 });
-                index = cursor;
                 continue;
             }
         }
         result.push(annotation.clone());
-        index += 1;
     }
     result
 }
@@ -1223,19 +1680,48 @@ fn group_repeatable_annotations(
 fn has_deprecated_doc_comment(source: &str, offset: usize) -> bool {
     let bytes = source.as_bytes();
     let mut end = offset.min(bytes.len());
-    while end > 0 && bytes[end - 1].is_ascii_whitespace() {
-        end -= 1;
-    }
-    if end < 2 || bytes[end - 2] != b'*' || bytes[end - 1] != b'/' {
+    loop {
+        while end > 0 && bytes[end - 1].is_ascii_whitespace() {
+            end -= 1;
+        }
+        if end >= 2 && bytes[end - 2] == b'*' && bytes[end - 1] == b'/' {
+            let Some(start) = source[..end - 2].rfind("/*") else {
+                return false;
+            };
+            let comment = &source[start..end];
+            if comment.len() >= 5 && comment.starts_with("/**") {
+                let content = &comment[3..comment.len() - 2];
+                if javadoc_has_deprecated_tag(content) {
+                    return true;
+                }
+            }
+            end = start;
+            continue;
+        }
+        // Skip a line comment immediately preceding the declaration.
+        let line_start = source[..end].rfind('\n').map_or(0, |index| index + 1);
+        let line = source[line_start..end].trim_start_matches([' ', '\t', '\x0c']);
+        if line.starts_with("//") {
+            end = line_start;
+            continue;
+        }
         return false;
     }
-    let mut start = end - 2;
-    while start >= 2 {
-        if bytes[start - 2] == b'/' && bytes[start - 1] == b'*' {
-            let comment = &source[start - 2..end];
-            return comment.starts_with("/**") && comment.contains("@deprecated");
+}
+
+fn javadoc_has_deprecated_tag(content: &str) -> bool {
+    for raw_line in content.split('\n') {
+        let mut line = raw_line.trim_start_matches([' ', '\t', '\x0c']);
+        if let Some(rest) = line.strip_prefix('*') {
+            line = rest;
         }
-        start -= 1;
+        let line = line.trim_start_matches([' ', '\t', '\x0c']);
+        if let Some(rest) = line.strip_prefix("@deprecated") {
+            let ok = rest.chars().next().is_none_or(|ch| ch.is_whitespace());
+            if ok {
+                return true;
+            }
+        }
     }
     false
 }
@@ -1430,6 +1916,95 @@ fn expr_is_double(expr: &Expr) -> bool {
     }
 }
 
+fn dotted_expr_name(expr: &Expr) -> Option<String> {
+    match expr {
+        Expr::Name(name, _) => Some(name.clone()),
+        Expr::Field { receiver, name, .. } => {
+            let mut base = dotted_expr_name(receiver)?;
+            base.push('.');
+            base.push_str(name);
+            Some(base)
+        }
+        _ => None,
+    }
+}
+
+fn annotation_enum_owner(name: &str, ctx: &ExtractContext<'_>) -> Option<String> {
+    if let Some(owner) = ctx.resolver.static_imports.get(name) {
+        if crate::jdk_lookup::find_field_in_hierarchy(owner, name).is_some() || !owner.is_empty() {
+            return Some(owner.clone());
+        }
+    }
+    for owner in ctx.resolver.static_wildcard_imports.iter().rev() {
+        if crate::jdk_lookup::find_field_in_hierarchy(owner, name).is_some() {
+            return Some(owner.clone());
+        }
+    }
+    for owner in [
+        "java/lang/annotation/RetentionPolicy",
+        "java/lang/annotation/ElementType",
+    ] {
+        if crate::jdk_lookup::find_field_in_hierarchy(owner, name).is_some() {
+            return Some(owner.to_string());
+        }
+    }
+    None
+}
+
+fn coerce_annotation_value(value: AnnotationValue, ty: &JType) -> Option<AnnotationValue> {
+    match ty {
+        JType::Boolean => match value {
+            AnnotationValue::Bool(v) => Some(AnnotationValue::Bool(v)),
+            AnnotationValue::Int(v) => Some(AnnotationValue::Bool(v != 0)),
+            _ => None,
+        },
+        JType::Byte | JType::Short | JType::Int => match value {
+            AnnotationValue::Int(v) => Some(AnnotationValue::Int(v)),
+            AnnotationValue::Char(v) => Some(AnnotationValue::Int(i32::from(v))),
+            AnnotationValue::Long(v) => Some(AnnotationValue::Int(v as i32)),
+            _ => None,
+        },
+        JType::Char => match value {
+            AnnotationValue::Char(v) => Some(AnnotationValue::Char(v)),
+            AnnotationValue::Int(v) => Some(AnnotationValue::Char(v as u16)),
+            _ => None,
+        },
+        JType::Long => match value {
+            AnnotationValue::Long(v) => Some(AnnotationValue::Long(v)),
+            AnnotationValue::Int(v) => Some(AnnotationValue::Long(i64::from(v))),
+            _ => None,
+        },
+        JType::Float => match value {
+            AnnotationValue::Float(bits) => Some(AnnotationValue::Float(bits)),
+            AnnotationValue::Int(v) => Some(AnnotationValue::Float((v as f32).to_bits())),
+            AnnotationValue::Long(v) => Some(AnnotationValue::Float((v as f32).to_bits())),
+            AnnotationValue::Double(bits) => Some(AnnotationValue::Float(
+                (f64::from_bits(bits) as f32).to_bits(),
+            )),
+            _ => None,
+        },
+        JType::Double => match value {
+            AnnotationValue::Double(bits) => Some(AnnotationValue::Double(bits)),
+            AnnotationValue::Float(bits) => Some(AnnotationValue::Double(
+                f64::from(f32::from_bits(bits)).to_bits(),
+            )),
+            AnnotationValue::Int(v) => Some(AnnotationValue::Double((f64::from(v)).to_bits())),
+            AnnotationValue::Long(v) => Some(AnnotationValue::Double((v as f64).to_bits())),
+            _ => None,
+        },
+        JType::Array(element) => match value {
+            AnnotationValue::Array(values) => Some(AnnotationValue::Array(
+                values
+                    .into_iter()
+                    .filter_map(|item| coerce_annotation_value(item, element))
+                    .collect(),
+            )),
+            _ => None,
+        },
+        _ => Some(value),
+    }
+}
+
 fn eval_annotation_expr(expr: &Expr, ctx: &ExtractContext<'_>) -> Option<AnnotationValue> {
     match expr {
         Expr::BoolLit(value, _) => Some(AnnotationValue::Bool(*value)),
@@ -1440,20 +2015,14 @@ fn eval_annotation_expr(expr: &Expr, ctx: &ExtractContext<'_>) -> Option<Annotat
         Expr::FloatLit(bits, _) => Some(AnnotationValue::Float(*bits)),
         Expr::DoubleLit(bits, _) => Some(AnnotationValue::Double(*bits)),
         Expr::ClassLit { ty, .. } => Some(AnnotationValue::Class(class_literal_class_name(ty))),
-        Expr::Name(name, _) => match name.as_str() {
-            "RUNTIME" | "CLASS" | "SOURCE" => Some(AnnotationValue::Enum(
-                "Ljava/lang/annotation/RetentionPolicy;".into(),
-                name.clone(),
-            )),
-            _ => None,
-        },
+        Expr::Name(name, _) => {
+            let owner = annotation_enum_owner(name, ctx)?;
+            Some(AnnotationValue::Enum(format!("L{owner};"), name.clone()))
+        }
         Expr::Field { receiver, name, .. } => {
-            if let Expr::Name(root, _) = receiver.as_ref() {
-                let internal = ctx.resolver.resolve_name(root);
-                Some(AnnotationValue::Enum(format!("L{internal};"), name.clone()))
-            } else {
-                None
-            }
+            let dotted = dotted_expr_name(receiver)?;
+            let internal = ctx.resolver.resolve_name(&dotted);
+            Some(AnnotationValue::Enum(format!("L{internal};"), name.clone()))
         }
         Expr::Unary { op, expr, .. } => {
             if expr_is_double(expr) && matches!(op, UnaryOp::Plus | UnaryOp::Minus) {
@@ -1547,6 +2116,7 @@ fn eval_annotation_expr(expr: &Expr, ctx: &ExtractContext<'_>) -> Option<Annotat
 
 fn extract_annotation_default(
     node: &SyntaxNode,
+    return_ty: &JType,
     ctx: &mut ExtractContext<'_>,
 ) -> Option<AnnotationValue> {
     // Parser stores the default value after `default` as an Annotation, Expr,
@@ -1571,10 +2141,13 @@ fn extract_annotation_default(
                 return extract_annotation_decl(inner, ctx).map(AnnotationValue::Annotation);
             }
             SyntaxKind::ArrayInit => {
-                return Some(AnnotationValue::Array(extract_annotation_array(inner, ctx)));
+                let value = AnnotationValue::Array(extract_annotation_array(inner, ctx));
+                return coerce_annotation_value(value, return_ty);
             }
             SyntaxKind::Expr => {
-                return extract_expr(inner, ctx).and_then(|expr| eval_annotation_expr(&expr, ctx));
+                let value =
+                    extract_expr(inner, ctx).and_then(|expr| eval_annotation_expr(&expr, ctx))?;
+                return coerce_annotation_value(value, return_ty);
             }
             _ => {}
         }
@@ -1604,6 +2177,7 @@ fn extract_class(
         format!("{}/", package.replace('.', "/"))
     };
     let is_local = outer.is_some_and(|parent| parent.local);
+    let current_depth = outer.map_or(0, |parent| parent.depth + 1);
     let internal_name = outer.map_or_else(
         || format!("{prefix}{name}"),
         |parent| {
@@ -1618,12 +2192,19 @@ fn extract_class(
         && !is_local
         && (declared_flags & ACC_STATIC != 0
             || outer.is_some_and(|parent| parent.parent_is_interface));
-    let (outer_class, outer_field, inner_name, inner_flags) = if let Some(parent) = outer {
-        let needs_outer_instance = if parent.local {
+    let needs_outer_instance = outer.is_some_and(|parent| {
+        if parent.local {
             !parent.enclosing_static
         } else {
             !static_nested && !parent.parent_is_interface
-        };
+        }
+    });
+    let this_level = if needs_outer_instance {
+        outer.map_or(0, |parent| parent.this_level + 1)
+    } else {
+        0
+    };
+    let (outer_class, outer_field, inner_name, inner_flags) = if let Some(parent) = outer {
         let mut inner_flags = if parent.local {
             declared_flags & (ACC_FINAL | ACC_ABSTRACT)
         } else {
@@ -1641,7 +2222,7 @@ fn extract_class(
         (
             Some(parent.internal.clone()),
             if needs_outer_instance {
-                Some("this$0".to_string())
+                Some(format!("this${}", parent.this_level))
             } else {
                 None
             },
@@ -1676,12 +2257,23 @@ fn extract_class(
     let previous_class = ctx.current_class.clone();
     let previous_nest = ctx.current_nest_root.clone();
     let previous_method = ctx.current_method.clone();
+    let previous_this_level = ctx.current_this_level;
     ctx.current_class = internal_name.clone();
     ctx.current_nest_root =
         outer.map_or_else(|| internal_name.clone(), |parent| parent.nest_root.clone());
     ctx.current_method = None;
+    ctx.current_this_level = this_level;
     let saved_names = ctx.type_var_names.clone();
     let saved_erasures = ctx.type_var_erasures.clone();
+    if outer.is_some()
+        && (static_nested || outer.is_some_and(|parent| parent.local && parent.enclosing_static))
+    {
+        ctx.type_var_names.clear();
+        ctx.type_var_erasures.clear();
+    }
+    if !ctx.type_var_names.is_empty() {
+        ctx.generic_enclosing_classes.insert(internal_name.clone());
+    }
     let type_params_sig = enter_type_params(node, ctx);
     let super_node = node
         .child_node(SyntaxKind::ExtendsClause)
@@ -1705,19 +2297,29 @@ fn extract_class(
             }
         }
     }
+    ctx.type_supers.insert(
+        internal_name.clone(),
+        (super_name.clone(), interfaces.clone()),
+    );
     let mut class_signature = None;
     let super_generic = super_node
         .as_ref()
         .is_some_and(|ty| type_ref_has_generics(ty, ctx));
+    let enclosing_generic_super = outer.is_some_and(|parent| parent.local)
+        && ctx.generic_enclosing_classes.contains(&super_name);
     let interfaces_generic = interface_nodes
         .iter()
         .any(|ty| type_ref_has_generics(ty, ctx));
-    if type_params_sig.is_some() || super_generic || interfaces_generic {
+    if type_params_sig.is_some() || super_generic || interfaces_generic || enclosing_generic_super {
         let mut sig = type_params_sig.clone().unwrap_or_default();
-        sig.push_str(&super_node.as_ref().map_or_else(
-            || "Ljava/lang/Object;".to_string(),
-            |ty| type_signature(ty, ctx),
-        ));
+        if enclosing_generic_super && !super_generic {
+            sig.push_str(&format!("L{super_name};"));
+        } else {
+            sig.push_str(&super_node.as_ref().map_or_else(
+                || "Ljava/lang/Object;".to_string(),
+                |ty| type_signature(ty, ctx),
+            ));
+        }
         for ty in &interface_nodes {
             sig.push_str(&type_signature(ty, ctx));
         }
@@ -1736,6 +2338,30 @@ fn extract_class(
     let mut instance_init = Vec::new();
     let mut has_explicit_constructor = false;
     let body = node.child_node(SyntaxKind::ClassBody)?;
+    let previous_depth = ctx.current_depth;
+    ctx.current_depth = current_depth;
+    if ctx
+        .local_types
+        .values()
+        .any(|value| value == &internal_name)
+    {
+        for member in body.children_nodes(SyntaxKind::Member) {
+            let Some(member_node) = member.first_child_node() else {
+                continue;
+            };
+            if member_node.kind() != SyntaxKind::TypeDecl {
+                continue;
+            }
+            let Some(nested_node) = member_node.first_child_node() else {
+                continue;
+            };
+            if let Some(ident) = nested_node.child_token(SyntaxKind::Ident) {
+                ctx.local_types
+                    .entry(ident.text().to_string())
+                    .or_insert_with(|| format!("{internal_name}${}", ident.text()));
+            }
+        }
+    }
     for member in body.children_nodes(SyntaxKind::Member) {
         let Some(member_node) = member.first_child_node() else {
             continue;
@@ -1778,6 +2404,8 @@ fn extract_class(
                 if let Some(nested_node) = member_node.first_child_node() {
                     let child_outer = NestedOuter {
                         internal: internal_name.clone(),
+                        depth: current_depth,
+                        this_level,
                         nest_root: outer.map_or_else(
                             || internal_name.clone(),
                             |parent| parent.nest_root.clone(),
@@ -1788,6 +2416,17 @@ fn extract_class(
                         enclosing_method: None,
                         enclosing_static: false,
                     };
+                    if ctx
+                        .local_types
+                        .values()
+                        .any(|value| value == &internal_name)
+                        && let Some(ident) = nested_node.child_token(SyntaxKind::Ident)
+                    {
+                        ctx.local_types.insert(
+                            ident.text().to_string(),
+                            format!("{internal_name}${}", ident.text()),
+                        );
+                    }
                     match nested_node.kind() {
                         SyntaxKind::ClassDecl => {
                             if let Some(child) = extract_class(
@@ -1798,6 +2437,14 @@ fn extract_class(
                                 ctx,
                                 nested_classes,
                             ) {
+                                if ctx
+                                    .local_types
+                                    .values()
+                                    .any(|value| value == &internal_name)
+                                {
+                                    ctx.local_types
+                                        .insert(child.name.clone(), child.internal_name.clone());
+                                }
                                 nested_classes.push(child);
                             }
                         }
@@ -1811,6 +2458,14 @@ fn extract_class(
                                 ctx,
                                 nested_classes,
                             ) {
+                                if ctx
+                                    .local_types
+                                    .values()
+                                    .any(|value| value == &internal_name)
+                                {
+                                    ctx.local_types
+                                        .insert(child.name.clone(), child.internal_name.clone());
+                                }
                                 nested_classes.push(child);
                             }
                         }
@@ -1823,6 +2478,14 @@ fn extract_class(
                                 ctx,
                                 nested_classes,
                             ) {
+                                if ctx
+                                    .local_types
+                                    .values()
+                                    .any(|value| value == &internal_name)
+                                {
+                                    ctx.local_types
+                                        .insert(child.name.clone(), child.internal_name.clone());
+                                }
                                 nested_classes.push(child);
                             }
                         }
@@ -1840,6 +2503,19 @@ fn extract_class(
         } else {
             flags & (ACC_PUBLIC | ACC_PRIVATE | ACC_PROTECTED)
         };
+        let ctor_closing_line = if instance_init.is_empty() || outer_field.is_some() {
+            line
+        } else {
+            instance_init
+                .iter()
+                .chain(static_init.iter())
+                .filter_map(|item| match item {
+                    InitItem::Field { line, .. } => Some(*line),
+                    InitItem::Block(_) => None,
+                })
+                .max()
+                .unwrap_or(0)
+        };
         methods.insert(
             0,
             MethodDecl {
@@ -1849,10 +2525,11 @@ fn extract_class(
                 params: Vec::new(),
                 body: Some(Block {
                     statements: Vec::new(),
-                    closing_line: line,
+                    line,
+                    closing_line: ctor_closing_line,
                 }),
                 line,
-                closing_line: line,
+                closing_line: ctor_closing_line,
                 is_constructor: true,
                 synthetic_default: true,
                 descriptor: "()V".into(),
@@ -1864,6 +2541,7 @@ fn extract_class(
                 annotation_default: None,
                 enum_synthetic: 0,
                 bridge: None,
+                accessor: None,
             },
         );
     }
@@ -1879,12 +2557,13 @@ fn extract_class(
             InitItem::Block(block) => block_has_assert(block),
             InitItem::Field { expr, .. } => expr_has_assert(expr),
         });
-    if has_assertions {
+    if has_assertions && flags & ACC_INTERFACE == 0 {
         fields.push(FieldDecl {
             name: "$assertionsDisabled".into(),
             ty: JType::Boolean,
             flags: ACC_STATIC | ACC_FINAL | ACC_SYNTHETIC,
             constant: None,
+            constant_init: None,
             signature: None,
             annotations: Vec::new(),
             invisible_annotations: Vec::new(),
@@ -1908,15 +2587,18 @@ fn extract_class(
                         synthetic: true,
                         synthetic_flags: outer_param_flags,
                         param_flags: 0,
+                        annotations: Vec::new(),
+                        invisible_annotations: Vec::new(),
                     },
                 );
                 method.descriptor = make_descriptor(&method.params, &JType::Void);
             }
             fields.push(FieldDecl {
-                name: "this$0".into(),
+                name: outer_field.clone().unwrap_or_else(|| "this$0".into()),
                 ty: outer_ty,
                 flags: ACC_FINAL | ACC_SYNTHETIC,
                 constant: None,
+                constant_init: None,
                 signature: None,
                 annotations: Vec::new(),
                 invisible_annotations: Vec::new(),
@@ -1924,6 +2606,8 @@ fn extract_class(
             });
         }
     }
+    ctx.current_depth = previous_depth;
+    ctx.current_this_level = previous_this_level;
     let result = Some(ClassDecl {
         name,
         internal_name,
@@ -1935,6 +2619,7 @@ fn extract_class(
         static_init,
         instance_init,
         line,
+        start_line: declaration_start_line(node, line, ctx),
         source_file: source_file.to_string(),
         package: ctx.resolver.package.clone(),
         imports: ctx.resolver.imports.clone(),
@@ -1955,8 +2640,13 @@ fn extract_class(
         nest_members: Vec::new(),
         enum_constants: Vec::new(),
         has_assertions,
+        assertions_disabled_owner: None,
+        assertions_status_class: None,
         is_local,
         enclosing_method,
+        enum_switch_maps: Vec::new(),
+        captured_vars: Vec::new(),
+        local_constants: BTreeMap::new(),
     });
     ctx.type_var_names = saved_names;
     ctx.type_var_erasures = saved_erasures;
@@ -1984,9 +2674,16 @@ fn extract_enum(
     } else {
         format!("{}/", package.replace('.', "/"))
     };
+    let current_depth = outer.map_or(0, |parent| parent.depth + 1);
     let internal_name = outer.map_or_else(
         || format!("{prefix}{name}"),
-        |parent| format!("{}${name}", parent.internal),
+        |parent| {
+            if parent.local {
+                format!("{}${}{}", parent.internal, parent.local_index, name)
+            } else {
+                format!("{}${name}", parent.internal)
+            }
+        },
     );
     let (outer_class, inner_name, inner_flags) = if let Some(parent) = outer {
         let mut inner_flags = declared_flags | ACC_STATIC | ACC_FINAL | ACC_ENUM;
@@ -2019,10 +2716,20 @@ fn extract_enum(
             interface_nodes.push(ty);
         }
     }
+    ctx.type_supers.insert(
+        internal_name.clone(),
+        ("java/lang/Enum".into(), interfaces.clone()),
+    );
     let line = node.child_token(SyntaxKind::KwEnum).map_or_else(
         || ctx.lines.line(node.range().start()),
         |token| ctx.lines.line(token.range().start()),
     );
+    let saved_names = ctx.type_var_names.clone();
+    let saved_erasures = ctx.type_var_erasures.clone();
+    if outer.is_some() {
+        ctx.type_var_names.clear();
+        ctx.type_var_erasures.clear();
+    }
     let (annotations, invisible_annotations, deprecated) = extract_annotations(node, ctx);
     let mut class_signature = format!("Ljava/lang/Enum<L{internal_name};>;");
     for ty in &interface_nodes {
@@ -2036,6 +2743,10 @@ fn extract_enum(
     let mut instance_init = Vec::new();
     let mut enum_constants = Vec::new();
     let body = node.child_node(SyntaxKind::EnumBody)?;
+    let previous_depth = ctx.current_depth;
+    ctx.current_depth = current_depth;
+    let previous_this_level = ctx.current_this_level;
+    ctx.current_this_level = 0;
     if let Some(list) = body.child_node(SyntaxKind::EnumConstantList) {
         for constant in list.children_nodes(SyntaxKind::EnumConstant) {
             let Some(const_name) = constant.child_token(SyntaxKind::Ident) else {
@@ -2055,6 +2766,9 @@ fn extract_enum(
                 }
             }
             let const_text = const_name.text().to_string();
+            let (const_annotations, const_invisible_annotations, mut const_deprecated) =
+                extract_annotations(&constant, ctx);
+            const_deprecated |= has_deprecated_doc_comment(ctx.source, constant.range().start());
             enum_constants.push(EnumConstantInfo {
                 name: const_text.clone(),
                 line: const_line,
@@ -2065,10 +2779,11 @@ fn extract_enum(
                 ty: enum_type.clone(),
                 flags: ACC_PUBLIC | ACC_STATIC | ACC_FINAL | ACC_ENUM,
                 constant: None,
+                constant_init: None,
                 signature: None,
-                annotations: Vec::new(),
-                invisible_annotations: Vec::new(),
-                deprecated: false,
+                annotations: const_annotations,
+                invisible_annotations: const_invisible_annotations,
+                deprecated: const_deprecated,
             });
         }
     }
@@ -2116,6 +2831,8 @@ fn extract_enum(
                 if let Some(nested_node) = member_node.first_child_node() {
                     let child_outer = NestedOuter {
                         internal: internal_name.clone(),
+                        depth: current_depth,
+                        this_level: 0,
                         nest_root: outer.map_or_else(
                             || internal_name.clone(),
                             |parent| parent.nest_root.clone(),
@@ -2126,6 +2843,17 @@ fn extract_enum(
                         enclosing_method: None,
                         enclosing_static: false,
                     };
+                    if ctx
+                        .local_types
+                        .values()
+                        .any(|value| value == &internal_name)
+                        && let Some(ident) = nested_node.child_token(SyntaxKind::Ident)
+                    {
+                        ctx.local_types.insert(
+                            ident.text().to_string(),
+                            format!("{internal_name}${}", ident.text()),
+                        );
+                    }
                     match nested_node.kind() {
                         SyntaxKind::ClassDecl => {
                             if let Some(child) = extract_class(
@@ -2136,6 +2864,14 @@ fn extract_enum(
                                 ctx,
                                 nested_classes,
                             ) {
+                                if ctx
+                                    .local_types
+                                    .values()
+                                    .any(|value| value == &internal_name)
+                                {
+                                    ctx.local_types
+                                        .insert(child.name.clone(), child.internal_name.clone());
+                                }
                                 nested_classes.push(child);
                             }
                         }
@@ -2149,6 +2885,14 @@ fn extract_enum(
                                 ctx,
                                 nested_classes,
                             ) {
+                                if ctx
+                                    .local_types
+                                    .values()
+                                    .any(|value| value == &internal_name)
+                                {
+                                    ctx.local_types
+                                        .insert(child.name.clone(), child.internal_name.clone());
+                                }
                                 nested_classes.push(child);
                             }
                         }
@@ -2161,6 +2905,14 @@ fn extract_enum(
                                 ctx,
                                 nested_classes,
                             ) {
+                                if ctx
+                                    .local_types
+                                    .values()
+                                    .any(|value| value == &internal_name)
+                                {
+                                    ctx.local_types
+                                        .insert(child.name.clone(), child.internal_name.clone());
+                                }
                                 nested_classes.push(child);
                             }
                         }
@@ -2178,6 +2930,8 @@ fn extract_enum(
         synthetic: true,
         synthetic_flags: flags,
         param_flags: 0,
+        annotations: Vec::new(),
+        invisible_annotations: Vec::new(),
     };
     let string_ty = JType::Object("java/lang/String".into());
     for method in methods.iter_mut().filter(|method| method.is_constructor) {
@@ -2191,6 +2945,18 @@ fn extract_enum(
         method.descriptor = make_descriptor(&method.params, &JType::Void);
     }
     if !has_explicit_constructor {
+        let ctor_closing_line = if instance_init.is_empty() {
+            line
+        } else {
+            instance_init
+                .iter()
+                .filter_map(|item| match item {
+                    InitItem::Field { line, .. } => Some(*line),
+                    InitItem::Block(_) => None,
+                })
+                .max()
+                .unwrap_or(line)
+        };
         let params = vec![
             synth_param(string_ty.clone(), 0x1000),
             synth_param(JType::Int, 0x1000),
@@ -2205,10 +2971,11 @@ fn extract_enum(
                 params,
                 body: Some(Block {
                     statements: Vec::new(),
-                    closing_line: line,
+                    line,
+                    closing_line: ctor_closing_line,
                 }),
                 line,
-                closing_line: line,
+                closing_line: ctor_closing_line,
                 is_constructor: true,
                 synthetic_default: true,
                 descriptor,
@@ -2220,6 +2987,7 @@ fn extract_enum(
                 annotation_default: None,
                 enum_synthetic: 0,
                 bridge: None,
+                accessor: None,
             },
         );
     }
@@ -2249,6 +3017,7 @@ fn extract_enum(
         annotation_default: None,
         enum_synthetic: kind,
         bridge: None,
+        accessor: None,
     };
     let mut all_methods = Vec::new();
     all_methods.push(synthetic_method(
@@ -2269,6 +3038,8 @@ fn extract_enum(
             synthetic: true,
             synthetic_flags: 0x8000,
             param_flags: 0,
+            annotations: Vec::new(),
+            invisible_annotations: Vec::new(),
         }],
         valueof_descriptor,
         2,
@@ -2282,16 +3053,25 @@ fn extract_enum(
         values_descriptor,
         3,
     ));
+    let mut values_field_name = "$VALUES".to_string();
+    while fields.iter().any(|field| field.name == values_field_name) {
+        values_field_name.push('$');
+    }
     fields.push(FieldDecl {
-        name: "$VALUES".into(),
+        name: values_field_name,
         ty: enum_array,
         flags: ACC_PRIVATE | ACC_STATIC | ACC_FINAL | ACC_SYNTHETIC,
         constant: None,
+        constant_init: None,
         signature: None,
         annotations: Vec::new(),
         invisible_annotations: Vec::new(),
         deprecated: false,
     });
+    ctx.type_var_names = saved_names;
+    ctx.type_var_erasures = saved_erasures;
+    ctx.current_depth = previous_depth;
+    ctx.current_this_level = previous_this_level;
     Some(ClassDecl {
         name,
         internal_name,
@@ -2303,6 +3083,7 @@ fn extract_enum(
         static_init,
         instance_init,
         line,
+        start_line: declaration_start_line(node, line, ctx),
         source_file: source_file.to_string(),
         package: ctx.resolver.package.clone(),
         imports: ctx.resolver.imports.clone(),
@@ -2323,6 +3104,8 @@ fn extract_enum(
         nest_members: Vec::new(),
         enum_constants,
         has_assertions: false,
+        assertions_disabled_owner: None,
+        assertions_status_class: None,
         is_local: outer.is_some_and(|parent| parent.local),
         enclosing_method: outer.and_then(|parent| {
             if parent.local {
@@ -2334,6 +3117,9 @@ fn extract_enum(
                 None
             }
         }),
+        enum_switch_maps: Vec::new(),
+        captured_vars: Vec::new(),
+        local_constants: BTreeMap::new(),
     })
 }
 
@@ -2359,9 +3145,16 @@ fn extract_interface(
     } else {
         format!("{}/", package.replace('.', "/"))
     };
+    let current_depth = outer.map_or(0, |parent| parent.depth + 1);
     let internal_name = outer.map_or_else(
         || format!("{prefix}{name}"),
-        |parent| format!("{}${name}", parent.internal),
+        |parent| {
+            if parent.local {
+                format!("{}${}{}", parent.internal, parent.local_index, name)
+            } else {
+                format!("{}${name}", parent.internal)
+            }
+        },
     );
     let (outer_class, inner_name, inner_flags) = if let Some(parent) = outer {
         let mut inner_flags = declared_flags | ACC_STATIC | ACC_INTERFACE | ACC_ABSTRACT;
@@ -2387,6 +3180,10 @@ fn extract_interface(
     let nest_host = outer.map(|parent| parent.nest_root.clone());
     let saved_names = ctx.type_var_names.clone();
     let saved_erasures = ctx.type_var_erasures.clone();
+    if outer.is_some() {
+        ctx.type_var_names.clear();
+        ctx.type_var_erasures.clear();
+    }
     let type_params_sig = enter_type_params(node, ctx);
     let mut interfaces = Vec::new();
     let mut interface_nodes = Vec::new();
@@ -2401,6 +3198,10 @@ fn extract_interface(
     if is_annotation {
         interfaces.push("java/lang/annotation/Annotation".into());
     }
+    ctx.type_supers.insert(
+        internal_name.clone(),
+        ("java/lang/Object".into(), interfaces.clone()),
+    );
     let (annotations, invisible_annotations, mut deprecated) = extract_annotations(node, ctx);
     deprecated |= has_deprecated_doc_comment(ctx.source, node.range().start());
     let mut class_signature = None;
@@ -2422,6 +3223,10 @@ fn extract_interface(
     let mut static_init = Vec::new();
     let mut instance_init = Vec::new();
     let body = node.child_node(SyntaxKind::ClassBody)?;
+    let previous_depth = ctx.current_depth;
+    ctx.current_depth = current_depth;
+    let previous_this_level = ctx.current_this_level;
+    ctx.current_this_level = 0;
     for member in body.children_nodes(SyntaxKind::Member) {
         let Some(member_node) = member.first_child_node() else {
             continue;
@@ -2455,6 +3260,8 @@ fn extract_interface(
                 if let Some(nested_node) = member_node.first_child_node() {
                     let child_outer = NestedOuter {
                         internal: internal_name.clone(),
+                        depth: current_depth,
+                        this_level: 0,
                         nest_root: outer.map_or_else(
                             || internal_name.clone(),
                             |parent| parent.nest_root.clone(),
@@ -2465,6 +3272,17 @@ fn extract_interface(
                         enclosing_method: None,
                         enclosing_static: false,
                     };
+                    if ctx
+                        .local_types
+                        .values()
+                        .any(|value| value == &internal_name)
+                        && let Some(ident) = nested_node.child_token(SyntaxKind::Ident)
+                    {
+                        ctx.local_types.insert(
+                            ident.text().to_string(),
+                            format!("{internal_name}${}", ident.text()),
+                        );
+                    }
                     match nested_node.kind() {
                         SyntaxKind::ClassDecl => {
                             if let Some(child) = extract_class(
@@ -2475,6 +3293,14 @@ fn extract_interface(
                                 ctx,
                                 nested_classes,
                             ) {
+                                if ctx
+                                    .local_types
+                                    .values()
+                                    .any(|value| value == &internal_name)
+                                {
+                                    ctx.local_types
+                                        .insert(child.name.clone(), child.internal_name.clone());
+                                }
                                 nested_classes.push(child);
                             }
                         }
@@ -2488,6 +3314,14 @@ fn extract_interface(
                                 ctx,
                                 nested_classes,
                             ) {
+                                if ctx
+                                    .local_types
+                                    .values()
+                                    .any(|value| value == &internal_name)
+                                {
+                                    ctx.local_types
+                                        .insert(child.name.clone(), child.internal_name.clone());
+                                }
                                 nested_classes.push(child);
                             }
                         }
@@ -2500,6 +3334,14 @@ fn extract_interface(
                                 ctx,
                                 nested_classes,
                             ) {
+                                if ctx
+                                    .local_types
+                                    .values()
+                                    .any(|value| value == &internal_name)
+                                {
+                                    ctx.local_types
+                                        .insert(child.name.clone(), child.internal_name.clone());
+                                }
                                 nested_classes.push(child);
                             }
                         }
@@ -2511,6 +3353,12 @@ fn extract_interface(
             _ => {}
         }
     }
+    let has_assertions = methods
+        .iter()
+        .filter_map(|method| method.body.as_ref())
+        .any(block_has_assert);
+    ctx.current_depth = previous_depth;
+    ctx.current_this_level = previous_this_level;
     let result = Some(ClassDecl {
         name,
         internal_name,
@@ -2522,6 +3370,7 @@ fn extract_interface(
         static_init,
         instance_init,
         line,
+        start_line: declaration_start_line(node, line, ctx),
         source_file: source_file.to_string(),
         package: ctx.resolver.package.clone(),
         imports: ctx.resolver.imports.clone(),
@@ -2541,7 +3390,9 @@ fn extract_interface(
         nest_host,
         nest_members: Vec::new(),
         enum_constants: Vec::new(),
-        has_assertions: false,
+        has_assertions,
+        assertions_disabled_owner: None,
+        assertions_status_class: None,
         is_local: outer.is_some_and(|parent| parent.local),
         enclosing_method: outer.and_then(|parent| {
             if parent.local {
@@ -2553,10 +3404,22 @@ fn extract_interface(
                 None
             }
         }),
+        enum_switch_maps: Vec::new(),
+        captured_vars: Vec::new(),
+        local_constants: BTreeMap::new(),
     });
     ctx.type_var_names = saved_names;
     ctx.type_var_erasures = saved_erasures;
     result
+}
+
+fn declaration_start_line(node: &SyntaxNode, fallback: u32, ctx: &ExtractContext<'_>) -> u32 {
+    for modifier in node.children_nodes(SyntaxKind::Modifier) {
+        if let Some(token) = modifier.first_token() {
+            return ctx.lines.line(token.range().start());
+        }
+    }
+    fallback
 }
 
 fn extract_field(
@@ -2583,6 +3446,18 @@ fn extract_field(
     let Some(decls) = node.child_node(SyntaxKind::VarDeclList) else {
         return;
     };
+    let declaration_line = ctx.lines.line(node.range().start());
+    let static_line = node
+        .children_nodes(SyntaxKind::Modifier)
+        .into_iter()
+        .find(|modifier| modifier.child_node(SyntaxKind::Annotation).is_none())
+        .and_then(|modifier| modifier.first_token())
+        .map(|token| ctx.lines.line(token.range().start()))
+        .or_else(|| {
+            node.child_node(SyntaxKind::TypeRef)
+                .map(|ty| ctx.lines.line(ty.range().start()))
+        })
+        .unwrap_or(declaration_line);
     for declarator in decls.children_nodes(SyntaxKind::VarDeclarator) {
         let Some(name_token) = declarator.child_token(SyntaxKind::Ident) else {
             continue;
@@ -2598,7 +3473,11 @@ fn extract_field(
             full.push_str(base);
             (full != field_ty.descriptor()).then_some(full)
         });
-        let line = ctx.lines.line(declarator.range().start());
+        let line = if flags & ACC_STATIC != 0 {
+            static_line
+        } else {
+            declaration_line
+        };
         let init = declarator
             .child_node(SyntaxKind::Expr)
             .and_then(|expr| extract_expr(&expr, ctx));
@@ -2606,14 +3485,17 @@ fn extract_field(
         let mut constant = None;
         if is_final {
             if let Some(expr) = &init {
-                constant = constant_value(expr, &field_ty);
+                let resolved = replace_field_constants(expr, fields);
+                constant = constant_value(&resolved, &field_ty);
             }
         }
+        let constant_init = if is_final { init.clone() } else { None };
         fields.push(FieldDecl {
             name,
             ty: field_ty.clone(),
             flags,
             constant,
+            constant_init,
             signature: field_signature,
             annotations: annotations.clone(),
             invisible_annotations: invisible_annotations.clone(),
@@ -2677,12 +3559,11 @@ fn extract_method(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> Option<Met
     let throws_generic = generic_throws
         .iter()
         .any(|ty| type_ref_has_generics(ty, ctx));
-    let generic_throws_signatures: Vec<String> = throws_signatures
-        .iter()
-        .zip(&generic_throws)
-        .filter(|(_, ty)| type_ref_has_generics(ty, ctx))
-        .map(|(sig, _)| sig.clone())
-        .collect();
+    let generic_throws_signatures: Vec<String> = if throws_generic {
+        throws_signatures.clone()
+    } else {
+        Vec::new()
+    };
     let signature = method_signature(
         node,
         ctx,
@@ -2707,7 +3588,7 @@ fn extract_method(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> Option<Met
     });
     let (annotations, invisible_annotations, mut deprecated) = extract_annotations(node, ctx);
     deprecated |= has_deprecated_doc_comment(ctx.source, node.range().start());
-    let annotation_default = extract_annotation_default(node, ctx);
+    let annotation_default = extract_annotation_default(node, &return_ty, ctx);
     let result = Some(MethodDecl {
         name,
         flags,
@@ -2727,6 +3608,7 @@ fn extract_method(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> Option<Met
         annotation_default,
         enum_synthetic: 0,
         bridge: None,
+        accessor: None,
     });
     ctx.type_var_names = saved_names;
     ctx.type_var_erasures = saved_erasures;
@@ -2755,12 +3637,11 @@ fn extract_constructor(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> Optio
     let throws_generic = generic_throws
         .iter()
         .any(|ty| type_ref_has_generics(ty, ctx));
-    let generic_throws_signatures: Vec<String> = throws_signatures
-        .iter()
-        .zip(&generic_throws)
-        .filter(|(_, ty)| type_ref_has_generics(ty, ctx))
-        .map(|(sig, _)| sig.clone())
-        .collect();
+    let generic_throws_signatures: Vec<String> = if throws_generic {
+        throws_signatures.clone()
+    } else {
+        Vec::new()
+    };
     let signature = method_signature(
         node,
         ctx,
@@ -2804,6 +3685,7 @@ fn extract_constructor(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> Optio
         annotation_default: None,
         enum_synthetic: 0,
         bridge: None,
+        accessor: None,
     });
     ctx.type_var_names = saved_names;
     ctx.type_var_erasures = saved_erasures;
@@ -2830,12 +3712,15 @@ fn extract_params(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> Vec<Param>
         if param.child_token(SyntaxKind::Ellipsis).is_some() {
             ty = JType::Array(Box::new(ty));
         }
+        let (annotations, invisible_annotations, _) = extract_annotations(&param, ctx);
         params.push(Param {
             name,
             ty,
             synthetic: false,
             synthetic_flags: 0,
             param_flags: parse_modifiers(&param) & ACC_FINAL,
+            annotations,
+            invisible_annotations,
         });
     }
     params
@@ -2891,6 +3776,87 @@ fn wrap_array(ty: JType, dims: usize) -> JType {
     result
 }
 
+fn resolve_context_type_name(name: &str, ctx: &ExtractContext<'_>) -> String {
+    if !name.contains('.') && !ctx.current_class.is_empty() {
+        let package_prefix = if ctx.resolver.package.is_empty() {
+            String::new()
+        } else {
+            alloc::format!("{}/", ctx.resolver.package.replace('.', "/"))
+        };
+        if let Some(rest) = ctx.current_class.strip_prefix(&package_prefix) {
+            let mut parts: Vec<&str> = rest.split('$').collect();
+            if let Some(last) = parts.last_mut() {
+                // Strip local-class numeric prefix (e.g. 1Local) for scope key lookup.
+                if let Some(pos) = last.find(|ch: char| !ch.is_ascii_digit())
+                    && pos > 0
+                {
+                    // Keep as-is; declared keys for local classes are not nested-scope keys.
+                }
+            }
+            while !parts.is_empty() {
+                let candidate = alloc::format!("{}.{}", parts.join("."), name);
+                if let Some(internal) = ctx.resolver.declared.get(&candidate) {
+                    return internal.clone();
+                }
+                parts.pop();
+            }
+        }
+    }
+    ctx.resolver.resolve_name(name)
+}
+
+fn resolve_context_nested_type(name: &str, ctx: &ExtractContext<'_>) -> Option<String> {
+    let mut queue: Vec<String> = Vec::new();
+    let mut current = ctx.current_class.clone();
+    while !current.is_empty() {
+        let candidate = format!("{current}${name}");
+        if ctx.resolver.type_meta.contains_key(&candidate) {
+            return Some(candidate);
+        }
+        queue.push(current.clone());
+        if let Some(index) = current.rfind('$') {
+            current.truncate(index);
+        } else {
+            current.clear();
+        }
+    }
+    let mut visited: BTreeSet<String> = BTreeSet::new();
+    let mut index = 0usize;
+    while index < queue.len() {
+        let cls = queue[index].clone();
+        index += 1;
+        if !visited.insert(cls.clone()) {
+            continue;
+        }
+        if let Some((super_name, interfaces)) = ctx.type_supers.get(&cls) {
+            for parent in core::iter::once(super_name).chain(interfaces.iter()) {
+                if parent == "java/lang/Object" {
+                    continue;
+                }
+                let candidate = format!("{parent}${name}");
+                if ctx.resolver.type_meta.contains_key(&candidate) {
+                    return Some(candidate);
+                }
+                if !visited.contains(parent) {
+                    queue.push(parent.clone());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn resolve_type_internal(name: &str, ctx: &ExtractContext<'_>) -> String {
+    if let Some(local) = ctx.local_types.get(name) {
+        local.clone()
+    } else if !name.contains('.') {
+        resolve_context_nested_type(name, ctx)
+            .unwrap_or_else(|| resolve_context_type_name(name, ctx))
+    } else {
+        resolve_context_type_name(name, ctx)
+    }
+}
+
 fn type_from_ref(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> JType {
     let concrete = if node.kind() == SyntaxKind::TypeRef {
         node.children()
@@ -2927,12 +3893,7 @@ fn type_from_ref(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> JType {
             if let Some(erased) = ctx.type_var_erasures.get(&name) {
                 return erased.clone();
             }
-            let internal = ctx
-                .local_types
-                .get(&name)
-                .cloned()
-                .unwrap_or_else(|| ctx.resolver.resolve_name(&name));
-            JType::Object(internal)
+            JType::Object(resolve_type_internal(&name, ctx))
         }
         SyntaxKind::ArrayType => {
             let element = concrete
@@ -3054,27 +4015,94 @@ fn type_signature(node: &SyntaxNode, ctx: &ExtractContext<'_>) -> String {
             if ctx.type_var_names.iter().any(|var| var == &name) {
                 return format!("T{name};");
             }
-            let internal = ctx
-                .local_types
-                .get(&name)
-                .cloned()
-                .unwrap_or_else(|| ctx.resolver.resolve_name(&name));
-            let mut signature = format!("L{internal};");
+            let internal = resolve_type_internal(&name, ctx);
+            let mut args_signature = String::new();
             if let Some(args) = concrete.child_node(SyntaxKind::TypeArgs)
                 && let Some(list) = args.child_node(SyntaxKind::TypeArgList)
             {
-                let mut args_signature = String::new();
                 for arg in list.children_nodes(SyntaxKind::TypeArg) {
                     args_signature.push_str(&type_arg_signature(&arg, ctx));
                 }
-                if !args_signature.is_empty() {
-                    signature = format!("L{internal}<{args_signature}>;");
-                }
             }
-            signature
+            named_type_signature(
+                &internal,
+                if args_signature.is_empty() {
+                    None
+                } else {
+                    Some(&args_signature)
+                },
+                ctx,
+            )
         }
         _ => "Ljava/lang/Object;".into(),
     }
+}
+
+fn named_type_signature(
+    internal: &str,
+    own_args: Option<&str>,
+    ctx: &ExtractContext<'_>,
+) -> String {
+    let (package_prefix, rest) = match internal.rfind('/') {
+        Some(index) => (&internal[..=index], &internal[index + 1..]),
+        None => ("", internal),
+    };
+    let segments: Vec<&str> = rest.split('$').collect();
+    let mut out = String::from("L");
+    out.push_str(package_prefix);
+    out.push_str(segments[0]);
+    let mut cumulative = format!("{package_prefix}{}", segments[0]);
+    let mut last_parent_had_args = false;
+    for (index, segment) in segments.iter().enumerate().skip(1) {
+        let parent = cumulative.clone();
+        cumulative = format!("{cumulative}${segment}");
+        let child_static = ctx
+            .resolver
+            .type_meta
+            .get(&cumulative)
+            .map(|meta| meta.static_nested)
+            .or_else(|| {
+                crate::jdk_lookup::class_info(&cumulative)
+                    .map(|info| info.inner_flags & ACC_STATIC != 0)
+            })
+            .unwrap_or(false);
+        let parent_params = ctx
+            .resolver
+            .type_meta
+            .get(&parent)
+            .map(|meta| meta.type_params.clone())
+            .unwrap_or_default();
+        let parent_active_names: Vec<&String> = parent_params
+            .iter()
+            .filter(|name| ctx.type_var_names.iter().any(|var| var == *name))
+            .collect();
+        if !child_static && !parent_active_names.is_empty() {
+            out.push('<');
+            for name in parent_active_names {
+                out.push('T');
+                out.push_str(name);
+                out.push(';');
+            }
+            out.push('>');
+            out.push('.');
+            out.push_str(segment);
+            last_parent_had_args = true;
+        } else {
+            if index == 1 && !last_parent_had_args {
+                // top-level class is already appended; only append $.
+            }
+            out.push('$');
+            out.push_str(segment);
+            last_parent_had_args = false;
+        }
+    }
+    if let Some(args) = own_args {
+        out.push('<');
+        out.push_str(args);
+        out.push('>');
+    }
+    out.push(';');
+    out
 }
 
 fn type_arg_signature(node: &SyntaxNode, ctx: &ExtractContext<'_>) -> String {
@@ -3358,7 +4386,10 @@ fn parse_descriptor_type(bytes: &[u8], index: &mut usize) -> JType {
 }
 
 fn extract_block(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> Option<Block> {
-    let line = ctx.lines.line(node.range().start());
+    let line = node.child_token(SyntaxKind::LBrace).map_or_else(
+        || ctx.lines.line(node.range().start()),
+        |token| ctx.lines.line(token.range().start()),
+    );
     let closing_line = node
         .child_token(SyntaxKind::RBrace)
         .map_or(line, |token| ctx.lines.line(token.range().start()));
@@ -3370,6 +4401,7 @@ fn extract_block(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> Option<Bloc
     }
     Some(Block {
         statements,
+        line,
         closing_line,
     })
 }
@@ -3392,6 +4424,7 @@ fn extract_statement(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> Option<
                 ty,
                 declarations,
                 line,
+                flags: parse_modifiers(concrete),
             })
         }
         SyntaxKind::ExprStmt => {
@@ -3413,7 +4446,7 @@ fn extract_statement(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> Option<
                 .into_iter()
                 .next()
                 .and_then(|statement| extract_statement(&statement, ctx))
-                .map_or_else(|| Box::new(Stmt::Empty), Box::new);
+                .map_or_else(|| Box::new(Stmt::Empty(0)), Box::new);
             let else_branch = concrete
                 .child_node(SyntaxKind::ElseClause)
                 .and_then(|clause| clause.child_node(SyntaxKind::Statement))
@@ -3431,14 +4464,14 @@ fn extract_statement(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> Option<
             let body = concrete
                 .child_node(SyntaxKind::Statement)
                 .and_then(|statement| extract_statement(&statement, ctx))
-                .map_or_else(|| Box::new(Stmt::Empty), Box::new);
+                .map_or_else(|| Box::new(Stmt::Empty(0)), Box::new);
             Some(Stmt::While { cond, body, line })
         }
         SyntaxKind::DoWhileStmt => {
             let body = concrete
                 .child_node(SyntaxKind::Statement)
                 .and_then(|statement| extract_statement(&statement, ctx))
-                .map_or_else(|| Box::new(Stmt::Empty), Box::new);
+                .map_or_else(|| Box::new(Stmt::Empty(0)), Box::new);
             let cond = extract_expr(&concrete.child_node(SyntaxKind::Expr)?, ctx)?;
             Some(Stmt::DoWhile { body, cond, line })
         }
@@ -3456,6 +4489,7 @@ fn extract_statement(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> Option<
                         ty,
                         declarations,
                         line,
+                        flags: parse_modifiers(&decl),
                     });
                 } else if let Some(list) = for_init.child_node(SyntaxKind::ExprList) {
                     for expr in list.children_nodes(SyntaxKind::Expr) {
@@ -3479,7 +4513,7 @@ fn extract_statement(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> Option<
             let body = concrete
                 .child_node(SyntaxKind::Statement)
                 .and_then(|statement| extract_statement(&statement, ctx))
-                .map_or_else(|| Box::new(Stmt::Empty), Box::new);
+                .map_or_else(|| Box::new(Stmt::Empty(0)), Box::new);
             Some(Stmt::For {
                 init,
                 cond,
@@ -3591,13 +4625,19 @@ fn extract_statement(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> Option<
             let body = extract_block(&body_node, ctx)?;
             let mut catches = Vec::new();
             for clause in concrete.children_nodes(SyntaxKind::CatchClause) {
-                let ty_node = clause
-                    .child_node(SyntaxKind::TypeList)
-                    .and_then(|list| list.children_nodes(SyntaxKind::TypeRef).into_iter().next())
-                    .or_else(|| clause.child_node(SyntaxKind::TypeRef));
-                let ty = ty_node.map_or(JType::Object("java/lang/Throwable".into()), |ty| {
-                    type_from_ref(&ty, ctx)
-                });
+                let mut types = Vec::new();
+                if let Some(list) = clause.child_node(SyntaxKind::TypeList) {
+                    for node in list.children_nodes(SyntaxKind::TypeRef) {
+                        types.push(type_from_ref(&node, ctx));
+                    }
+                }
+                for node in clause.children_nodes(SyntaxKind::TypeRef) {
+                    types.push(type_from_ref(&node, ctx));
+                }
+                if types.is_empty() {
+                    types.push(JType::Object("java/lang/Throwable".into()));
+                }
+                let ty = types[0].clone();
                 let name = clause
                     .child_token(SyntaxKind::Ident)
                     .map_or_else(String::new, |token| token.text().to_string());
@@ -3606,6 +4646,7 @@ fn extract_statement(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> Option<
                     .and_then(|block| extract_block(&block, ctx))
                     .unwrap_or(Block {
                         statements: Vec::new(),
+                        line,
                         closing_line: line,
                     });
                 let catch_line = clause
@@ -3613,6 +4654,7 @@ fn extract_statement(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> Option<
                     .map_or(line, |token| ctx.lines.line(token.range().start()));
                 catches.push(CatchClause {
                     ty,
+                    types,
                     name,
                     body: catch_body,
                     line: catch_line,
@@ -3632,7 +4674,7 @@ fn extract_statement(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> Option<
                 line,
             })
         }
-        SyntaxKind::EmptyStmt => Some(Stmt::Empty),
+        SyntaxKind::EmptyStmt => Some(Stmt::Empty(line)),
         SyntaxKind::EnhancedForStmt => {
             let var_ty = match concrete.child_node(SyntaxKind::TypeRef) {
                 Some(ty) => type_from_ref(&ty, ctx),
@@ -3649,7 +4691,7 @@ fn extract_statement(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> Option<
             let body = concrete
                 .child_node(SyntaxKind::Statement)
                 .and_then(|statement| extract_statement(&statement, ctx))
-                .map_or_else(|| Box::new(Stmt::Empty), Box::new);
+                .map_or_else(|| Box::new(Stmt::Empty(0)), Box::new);
             Some(Stmt::EnhancedFor {
                 var_name,
                 var_ty,
@@ -3674,13 +4716,18 @@ fn extract_statement(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> Option<
             let enclosing = ctx.current_method.clone();
             let parent = NestedOuter {
                 internal: ctx.current_class.clone(),
+                depth: ctx.current_depth,
+                this_level: ctx.current_this_level,
                 nest_root: ctx.current_nest_root.clone(),
                 parent_is_interface: false,
                 local: true,
                 local_index,
-                enclosing_method: enclosing
-                    .as_ref()
-                    .map(|(method, desc, _)| (method.clone(), desc.clone())),
+                enclosing_method: Some(
+                    enclosing
+                        .as_ref()
+                        .map(|(method, desc, _)| (method.clone(), desc.clone()))
+                        .unwrap_or_else(|| (String::new(), String::new())),
+                ),
                 enclosing_static: enclosing
                     .as_ref()
                     .is_some_and(|(_, _, is_static)| *is_static),
@@ -3721,13 +4768,16 @@ fn extract_statement(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> Option<
                     ctx,
                     &mut local_nested,
                 ),
-                _ => None,
+                _ => {
+                    ctx.error(class_node, "local records are not supported");
+                    None
+                }
             };
             if let Some(local_class) = extracted {
                 ctx.local_classes.push(local_class);
                 ctx.local_classes.extend(local_nested);
             }
-            Some(Stmt::Empty)
+            Some(Stmt::Empty(0))
         }
         other => {
             ctx.error(
@@ -3762,6 +4812,18 @@ fn extract_local_declarations(
         });
     }
     declarations
+}
+
+fn extract_explicit_type_args(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> Vec<JType> {
+    let mut result = Vec::new();
+    if let Some(list) = node.child_node(SyntaxKind::TypeArgList) {
+        for arg in list.children_nodes(SyntaxKind::TypeArg) {
+            if let Some(ty) = arg.child_node(SyntaxKind::TypeRef) {
+                result.push(type_from_ref(&ty, ctx));
+            }
+        }
+    }
+    result
 }
 
 fn extract_expr(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> Option<Expr> {
@@ -3832,9 +4894,14 @@ fn extract_expr(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> Option<Expr>
                 }
                 return Some(Expr::Super(line));
             }
+            let type_args = concrete
+                .child_node(SyntaxKind::TypeArgs)
+                .map(|args| extract_explicit_type_args(&args, ctx))
+                .unwrap_or_default();
             Some(Expr::Field {
                 receiver: Box::new(receiver),
                 name: member,
+                type_args,
                 line,
             })
         }
@@ -3849,8 +4916,12 @@ fn extract_expr(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> Option<Expr>
         SyntaxKind::CallExpr => {
             let callee = concrete.child_node(SyntaxKind::Expr)?;
             let callee = extract_expr(&callee, ctx)?;
+            let arg_list = concrete.child_node(SyntaxKind::ArgList);
+            let call_line = arg_list
+                .as_ref()
+                .map_or(line, |list| ctx.lines.line(list.range().start()));
             let mut args = Vec::new();
-            if let Some(list) = concrete.child_node(SyntaxKind::ArgList) {
+            if let Some(list) = arg_list {
                 for arg in list.children_nodes(SyntaxKind::Expr) {
                     if let Some(arg) = extract_expr(&arg, ctx) {
                         args.push(arg);
@@ -3860,7 +4931,7 @@ fn extract_expr(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> Option<Expr>
             Some(Expr::Call {
                 callee: Box::new(callee),
                 args,
-                line,
+                line: call_line,
             })
         }
         SyntaxKind::NewExpr => {
@@ -4137,13 +5208,70 @@ fn stmt_has_assert(statement: &Stmt) -> bool {
         Stmt::Switch { cases, .. } => cases
             .iter()
             .any(|case| case.statements.iter().any(stmt_has_assert)),
-        Stmt::Assert { .. } => true,
+        Stmt::Assert { cond, .. } => eval_int(cond) != Some(1),
         _ => false,
     }
 }
 
 fn block_has_assert(block: &Block) -> bool {
     block.statements.iter().any(stmt_has_assert)
+}
+
+fn const_literal_expr(value: &ConstValue, ty: &JType) -> Expr {
+    match value {
+        ConstValue::Integer(value) => match ty {
+            JType::Boolean => Expr::BoolLit(*value != 0, 0),
+            JType::Char => Expr::CharLit(*value as u16, 0),
+            _ => Expr::IntLit(*value, 0),
+        },
+        ConstValue::Long(value) => Expr::LongLit(*value, 0),
+        ConstValue::Float(bits) => Expr::FloatLit(*bits, 0),
+        ConstValue::Double(bits) => Expr::DoubleLit(*bits, 0),
+        ConstValue::String(value) => Expr::StringLit(value.clone(), 0),
+    }
+}
+
+fn replace_field_constants(expr: &Expr, fields: &[FieldDecl]) -> Expr {
+    match expr {
+        Expr::Name(name, line) => {
+            if let Some(field) = fields.iter().rev().find(|field| &field.name == name) {
+                if let Some(constant) = &field.constant {
+                    let mut literal = const_literal_expr(constant, &field.ty);
+                    *literal.line_mut() = *line;
+                    return literal;
+                }
+            }
+            expr.clone()
+        }
+        Expr::Unary { op, expr, line } => Expr::Unary {
+            op: *op,
+            expr: Box::new(replace_field_constants(expr, fields)),
+            line: *line,
+        },
+        Expr::Binary { op, lhs, rhs, line } => Expr::Binary {
+            op: *op,
+            lhs: Box::new(replace_field_constants(lhs, fields)),
+            rhs: Box::new(replace_field_constants(rhs, fields)),
+            line: *line,
+        },
+        Expr::Cast { ty, expr, line } => Expr::Cast {
+            ty: ty.clone(),
+            expr: Box::new(replace_field_constants(expr, fields)),
+            line: *line,
+        },
+        Expr::Ternary {
+            cond,
+            then_expr,
+            else_expr,
+            line,
+        } => Expr::Ternary {
+            cond: Box::new(replace_field_constants(cond, fields)),
+            then_expr: Box::new(replace_field_constants(then_expr, fields)),
+            else_expr: Box::new(replace_field_constants(else_expr, fields)),
+            line: *line,
+        },
+        _ => expr.clone(),
+    }
 }
 
 fn constant_value(expr: &Expr, ty: &JType) -> Option<ConstValue> {
@@ -4285,6 +5413,7 @@ fn eval_double(expr: &Expr) -> Option<f64> {
 fn eval_string(expr: &Expr) -> Option<String> {
     match expr {
         Expr::StringLit(value, _) => Some(value.clone()),
+        Expr::Cast { expr, .. } => eval_string(expr),
         Expr::Binary {
             op: BinOp::Add,
             lhs,
@@ -4373,12 +5502,62 @@ fn parse_char(text: &str) -> Option<u32> {
 }
 
 fn parse_string(text: &str) -> Option<String> {
-    let raw = if text.starts_with("\"\"\"") {
-        text.strip_prefix("\"\"\"")?.strip_suffix("\"\"\"")?
-    } else {
-        text.strip_prefix('"')?.strip_suffix('"')?
-    };
+    if let Some(inner) = text
+        .strip_prefix("\"\"\"")
+        .and_then(|raw| raw.strip_suffix("\"\"\""))
+    {
+        return parse_text_block(inner);
+    }
+    let raw = text.strip_prefix('"')?.strip_suffix('"')?;
     let chars = parse_escaped_char_seq(raw)?;
+    Some(chars.into_iter().collect())
+}
+
+fn parse_text_block(raw: &str) -> Option<String> {
+    let normalized = raw.replace("\r\n", "\n").replace('\r', "\n");
+    let mut rest = normalized.as_str();
+    if let Some(newline) = rest.find('\n') {
+        let prefix = &rest[..newline];
+        if prefix
+            .chars()
+            .all(|ch| ch == ' ' || ch == '\t' || ch == '\u{0c}')
+        {
+            rest = &rest[newline + 1..];
+        }
+    }
+    let lines: Vec<&str> = rest.split('\n').collect();
+    let indent_of = |line: &str| {
+        line.chars()
+            .take_while(|ch| *ch == ' ' || *ch == '\t' || *ch == '\u{0c}')
+            .count()
+    };
+    let blank = |line: &str| line.trim_matches([' ', '\t', '\u{0c}']).is_empty();
+    let mut min_indent = usize::MAX;
+    for (index, line) in lines.iter().enumerate() {
+        if !blank(line) || index + 1 == lines.len() {
+            min_indent = min_indent.min(indent_of(line));
+        }
+    }
+    if min_indent == usize::MAX {
+        min_indent = 0;
+    }
+    let mut stripped = Vec::with_capacity(lines.len());
+    for line in &lines {
+        let indent = indent_of(line);
+        let remove = indent.min(min_indent);
+        let mut value = String::new();
+        for (position, ch) in line.chars().enumerate() {
+            if position >= remove {
+                value.push(ch);
+            }
+        }
+        while value.ends_with([' ', '\t', '\u{0c}']) {
+            value.pop();
+        }
+        stripped.push(value);
+    }
+    let joined = stripped.join("\n");
+    let chars = parse_escaped_char_seq(&joined)?;
     Some(chars.into_iter().collect())
 }
 
@@ -4401,6 +5580,7 @@ fn parse_escaped_char_seq(raw: &str) -> Option<Vec<char>> {
             '\'' => chars.push('\''),
             '\\' => chars.push('\\'),
             's' => chars.push(' '),
+            '\n' => {}
             'u' => {
                 let mut hex = String::new();
                 for _ in 0..4 {

@@ -156,6 +156,19 @@ fn run_native_javac(args: &Args) -> Result<(), String> {
 }
 
 fn main() -> ExitCode {
+    match std::thread::Builder::new()
+        .stack_size(128 * 1024 * 1024)
+        .spawn(run)
+    {
+        Ok(handle) => match handle.join() {
+            Ok(code) => code,
+            Err(_) => ExitCode::from(1),
+        },
+        Err(_) => run(),
+    }
+}
+
+fn run() -> ExitCode {
     let args = match parse_args() {
         Ok(args) => args,
         Err(message) => {

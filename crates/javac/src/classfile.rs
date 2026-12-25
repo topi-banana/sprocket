@@ -6,12 +6,171 @@ use crate::CompileOptions;
 use crate::codegen::{BootstrapMethod, CompiledMethod, MethodGen, StackMapFrame, VType};
 use crate::model::{
     ACC_ABSTRACT, ACC_NATIVE, ACC_STATIC, AnnotationDecl, AnnotationValue, ClassDecl, ConstValue,
-    JType, MethodDecl,
+    MethodDecl,
 };
 use crate::pool::{ConstantPool, CpEntry, push_u2, push_u4};
 use crate::program::Program;
 
 const STRING_CONCAT_DESCRIPTOR: &str = "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/invoke/CallSite;";
+
+#[derive(Debug, Clone)]
+struct InnerEntry {
+    internal: String,
+    outer: Option<String>,
+    inner_name: Option<String>,
+    flags: u16,
+}
+
+struct InnerBuilder {
+    entries: Vec<InnerEntry>,
+    seen: Vec<String>,
+}
+
+impl InnerBuilder {
+    fn new() -> Self {
+        Self {
+            entries: Vec::new(),
+            seen: Vec::new(),
+        }
+    }
+
+    fn add_name(&mut self, program: &Program, name: &str) {
+        if name.is_empty() || name.starts_with('[') || self.seen.iter().any(|item| item == name) {
+            return;
+        }
+        let (outer_chain, outer, inner_name, flags) = if let Some(class) =
+            program.class_by_internal(name)
+        {
+            if class.inner_name.is_none() {
+                return;
+            }
+            let outer_chain = class
+                .outer
+                .clone()
+                .filter(|outer| !outer.is_empty() && outer != name);
+            let outer = if class.is_local {
+                None
+            } else {
+                class.outer.clone()
+            };
+            (
+                outer_chain,
+                outer,
+                class.inner_name.clone(),
+                class.inner_flags,
+            )
+        } else if let Some(info) = crate::jdk_lookup::class_info(name) {
+            if info.inner_name.is_empty() && info.inner_outer.is_empty() && info.inner_flags == 0 {
+                return;
+            }
+            let outer_chain = if info.inner_outer.is_empty() {
+                None
+            } else {
+                Some(info.inner_outer.to_string())
+            };
+            let outer = outer_chain.clone();
+            let inner_name = if info.inner_name.is_empty() {
+                None
+            } else {
+                Some(info.inner_name.to_string())
+            };
+            (outer_chain, outer, inner_name, info.inner_flags)
+        } else {
+            return;
+        };
+        if let Some(outer_name) = outer_chain {
+            self.add_name(program, &outer_name);
+        }
+        if self.seen.iter().any(|item| item == name) {
+            return;
+        }
+        self.seen.push(name.to_string());
+        self.entries.push(InnerEntry {
+            internal: name.to_string(),
+            outer,
+            inner_name,
+            flags,
+        });
+    }
+
+    fn add_signature(&mut self, program: &Program, signature: &str) {
+        let mut names = Vec::new();
+        signature_class_names(signature, &mut names);
+        for name in names {
+            self.add_name(program, &name);
+        }
+    }
+
+    fn add_descriptor(&mut self, program: &Program, descriptor: &str) {
+        let mut names = Vec::new();
+        signature_class_names(descriptor, &mut names);
+        for name in names {
+            self.add_name(program, &name);
+        }
+    }
+
+    fn add_cp_since(&mut self, program: &Program, pool: &ConstantPool, scan: &mut usize) {
+        let entries = pool.entries();
+        for entry in entries.iter().skip(*scan) {
+            match entry {
+                Some(CpEntry::Class(name_index)) => {
+                    if let Some(name) = pool.utf8_at(*name_index) {
+                        let name = name.to_string();
+                        self.add_name(program, &name);
+                    }
+                }
+                Some(CpEntry::NameAndType(_, descriptor_index)) => {
+                    if let Some(descriptor) = pool.utf8_at(*descriptor_index) {
+                        let descriptor = descriptor.to_string();
+                        self.add_descriptor(program, &descriptor);
+                    }
+                }
+                _ => {}
+            }
+        }
+        *scan = entries.len();
+    }
+
+    fn write_entries(
+        &self,
+        pool: &mut ConstantPool,
+        class_attributes: &mut Vec<u8>,
+        count: &mut u16,
+    ) {
+        if self.entries.is_empty() {
+            return;
+        }
+        let name = pool.utf8("InnerClasses");
+        let entries: Vec<(u16, u16, u16, u16)> = self
+            .entries
+            .iter()
+            .map(|entry| {
+                let inner = pool.class(&entry.internal);
+                let outer = entry.outer.as_deref().map_or(0, |outer| pool.class(outer));
+                let inner_name = entry.inner_name.as_deref().map_or(0, |inner| {
+                    if inner.is_empty() {
+                        0
+                    } else {
+                        pool.utf8(inner)
+                    }
+                });
+                (inner, outer, inner_name, entry.flags)
+            })
+            .collect();
+        let mut body = Vec::new();
+        push_u2(&mut body, entries.len() as u16);
+        for (inner, outer, inner_name, flags) in entries {
+            push_u2(&mut body, inner);
+            push_u2(&mut body, outer);
+            push_u2(&mut body, inner_name);
+            push_u2(&mut body, flags);
+        }
+        push_u2(class_attributes, name);
+        push_u4(class_attributes, body.len() as u32);
+        class_attributes.extend_from_slice(&body);
+        *count += 1;
+    }
+}
 
 pub(crate) fn compile_class(
     program: &Program,
@@ -20,6 +179,10 @@ pub(crate) fn compile_class(
 ) -> Vec<u8> {
     let mut pool = ConstantPool::new();
     let mut bootstraps: Vec<BootstrapMethod> = Vec::new();
+    let constant_refs = crate::codegen::collect_constant_refs(program, class);
+    for name in constant_refs.iter().rev() {
+        pool.class(name);
+    }
     let mut compiled_methods: Vec<CompiledMethod> = Vec::new();
     let is_enum = class.flags & crate::model::ACC_ENUM != 0;
     if is_enum {
@@ -53,17 +216,39 @@ pub(crate) fn compile_class(
             compiled_methods.push(method);
         }
     } else {
-        for method in &class.methods {
-            compiled_methods.push(MethodGen::compile(
-                program,
-                class,
-                method,
-                &mut pool,
-                &mut bootstraps,
-            ));
+        // Qualified-super accessors are lowered into the target class before
+        // its body is generated, so populate their constant pool entries first
+        // while preserving the classfile method ordering of `class.methods`.
+        let mut slots: Vec<Option<CompiledMethod>> = vec![None; class.methods.len()];
+        for (index, method) in class.methods.iter().enumerate() {
+            if method.accessor.is_some() {
+                slots[index] = Some(MethodGen::compile(
+                    program,
+                    class,
+                    method,
+                    &mut pool,
+                    &mut bootstraps,
+                ));
+            }
+        }
+        for (index, method) in class.methods.iter().enumerate() {
+            if slots[index].is_none() {
+                slots[index] = Some(MethodGen::compile(
+                    program,
+                    class,
+                    method,
+                    &mut pool,
+                    &mut bootstraps,
+                ));
+            }
+        }
+        for method in slots.into_iter().flatten() {
+            compiled_methods.push(method);
         }
     }
-    if !class.static_init.is_empty() || is_enum || class.has_assertions {
+    if !class.enum_switch_maps.is_empty() {
+        compiled_methods.push(crate::codegen::compile_switch_maps_method(class, &mut pool));
+    } else if !class.static_init.is_empty() || is_enum || class.has_assertions {
         let clinit = MethodDecl {
             name: "<clinit>".into(),
             flags: ACC_STATIC,
@@ -83,6 +268,7 @@ pub(crate) fn compile_class(
             annotation_default: None,
             enum_synthetic: 0,
             bridge: None,
+            accessor: None,
         };
         compiled_methods.push(MethodGen::compile(
             program,
@@ -102,12 +288,50 @@ pub(crate) fn compile_class(
         .map(|interface| pool.class(interface))
         .collect();
 
+    let mut inner_builder = InnerBuilder::new();
+    let mut cp_scan = 0usize;
+    inner_builder.add_cp_since(program, &pool, &mut cp_scan);
+    {
+        let mut helper_children: Vec<String> = Vec::new();
+        let mut member_children: Vec<String> = Vec::new();
+        let mut local_children: Vec<String> = Vec::new();
+        for entry in &program.classes {
+            if entry.outer.as_deref() == Some(class.internal_name.as_str())
+                || entry
+                    .enclosing_method
+                    .as_ref()
+                    .is_some_and(|(owner, _, _)| owner == &class.internal_name)
+            {
+                if entry.is_local {
+                    if entry.inner_name.as_deref() == Some("") {
+                        helper_children.push(entry.internal_name.clone());
+                    } else {
+                        local_children.push(entry.internal_name.clone());
+                    }
+                } else {
+                    member_children.push(entry.internal_name.clone());
+                }
+            }
+        }
+        member_children.reverse();
+        local_children.reverse();
+        for name in helper_children
+            .into_iter()
+            .chain(member_children)
+            .chain(local_children)
+        {
+            inner_builder.add_name(program, &name);
+        }
+    }
+
     // Fields.
     let mut fields_bytes = Vec::new();
     push_u2(&mut fields_bytes, class.fields.len() as u16);
     for field in &class.fields {
         let name_index = pool.utf8(&field.name);
-        let descriptor_index = pool.utf8(&field.ty.descriptor());
+        let descriptor = field.ty.descriptor();
+        inner_builder.add_descriptor(program, &descriptor);
+        let descriptor_index = pool.utf8(&descriptor);
         let mut attributes = Vec::new();
         let mut attribute_count = 0u16;
         if let Some(constant) = &field.constant {
@@ -124,7 +348,14 @@ pub(crate) fn compile_class(
             push_u2(&mut attributes, value_index);
             attribute_count += 1;
         }
+        if field.deprecated {
+            let attribute_name = pool.utf8("Deprecated");
+            push_u2(&mut attributes, attribute_name);
+            push_u4(&mut attributes, 0);
+            attribute_count += 1;
+        }
         if let Some(signature) = &field.signature {
+            inner_builder.add_signature(program, signature);
             let attribute_name = pool.utf8("Signature");
             let signature_index = pool.utf8(signature);
             push_u2(&mut attributes, attribute_name);
@@ -132,12 +363,12 @@ pub(crate) fn compile_class(
             push_u2(&mut attributes, signature_index);
             attribute_count += 1;
         }
-        if field.deprecated {
-            let attribute_name = pool.utf8("Deprecated");
-            push_u2(&mut attributes, attribute_name);
-            push_u4(&mut attributes, 0);
-            attribute_count += 1;
-        }
+        add_annotation_inner_names(
+            &mut inner_builder,
+            program,
+            &field.annotations,
+            &field.invisible_annotations,
+        );
         annotation_attributes(
             &mut pool,
             &mut attributes,
@@ -157,6 +388,7 @@ pub(crate) fn compile_class(
     push_u2(&mut methods_bytes, compiled_methods.len() as u16);
     for method in &compiled_methods {
         let name_index = pool.utf8(&method.name);
+        inner_builder.add_descriptor(program, &method.descriptor);
         let descriptor_index = pool.utf8(&method.descriptor);
         let mut attributes = Vec::new();
         let mut attribute_count = 0u16;
@@ -199,6 +431,7 @@ pub(crate) fn compile_class(
             if !method.frames.is_empty() {
                 let name = pool.utf8("StackMapTable");
                 let body = write_stack_map_table(&mut pool, method);
+                inner_builder.add_cp_since(program, &pool, &mut cp_scan);
                 push_u2(&mut code_attributes, name);
                 push_u4(&mut code_attributes, body.len() as u32);
                 code_attributes.extend_from_slice(&body);
@@ -229,14 +462,21 @@ pub(crate) fn compile_class(
             push_u2(&mut body, method.throws.len() as u16);
             for thrown in &method.throws {
                 let class_index = pool.class(thrown);
+                inner_builder.add_name(program, thrown);
                 push_u2(&mut body, class_index);
             }
+            inner_builder.add_cp_since(program, &pool, &mut cp_scan);
             push_u2(&mut attributes, name);
             push_u4(&mut attributes, body.len() as u32);
             attributes.extend_from_slice(&body);
             attribute_count += 1;
         }
         if let Some(default) = &method.annotation_default {
+            let mut names = Vec::new();
+            collect_annotation_value_names(default, &mut names);
+            for name in names {
+                inner_builder.add_name(program, &name);
+            }
             let name = pool.utf8("AnnotationDefault");
             let value = encode_annotation_value(&mut pool, default);
             push_u2(&mut attributes, name);
@@ -244,20 +484,17 @@ pub(crate) fn compile_class(
             attributes.extend_from_slice(&value);
             attribute_count += 1;
         }
-        if method.deprecated {
-            let name = pool.utf8("Deprecated");
-            push_u2(&mut attributes, name);
-            push_u4(&mut attributes, 0);
-            attribute_count += 1;
-        }
-        annotation_attributes(
-            &mut pool,
-            &mut attributes,
-            &mut attribute_count,
-            &method.annotations,
-            &method.invisible_annotations,
-        );
-        let has_synthetic_param = method.param_synthetic.iter().any(|&value| value);
+        let captured_tail = if method.name == "<init>" {
+            program
+                .class_by_internal(&class.internal_name)
+                .map_or(0, |class| class.captured_vars.len())
+        } else {
+            0
+        };
+        let extra_len = method.param_synthetic.len().saturating_sub(captured_tail);
+        let has_synthetic_param = method.param_synthetic[..extra_len]
+            .iter()
+            .any(|&value| value);
         if (options.parameters && !method.param_names.is_empty()) || has_synthetic_param {
             let name = pool.utf8("MethodParameters");
             let mut body = Vec::new();
@@ -292,7 +529,14 @@ pub(crate) fn compile_class(
             attributes.extend_from_slice(&body);
             attribute_count += 1;
         }
+        if method.deprecated {
+            let name = pool.utf8("Deprecated");
+            push_u2(&mut attributes, name);
+            push_u4(&mut attributes, 0);
+            attribute_count += 1;
+        }
         if let Some(signature) = &method.signature {
+            inner_builder.add_signature(program, signature);
             let name = pool.utf8("Signature");
             let signature_index = pool.utf8(signature);
             push_u2(&mut attributes, name);
@@ -300,6 +544,44 @@ pub(crate) fn compile_class(
             push_u2(&mut attributes, signature_index);
             attribute_count += 1;
         }
+        add_annotation_inner_names(
+            &mut inner_builder,
+            program,
+            &method.annotations,
+            &method.invisible_annotations,
+        );
+        annotation_attributes(
+            &mut pool,
+            &mut attributes,
+            &mut attribute_count,
+            &method.annotations,
+            &method.invisible_annotations,
+        );
+        for annotations in method
+            .param_annotations
+            .iter()
+            .chain(method.param_invisible_annotations.iter())
+        {
+            let mut names = Vec::new();
+            annotation_class_names(annotations, &mut names);
+            for name in names {
+                inner_builder.add_name(program, &name);
+            }
+        }
+        write_parameter_annotations(
+            &mut pool,
+            &mut attributes,
+            &mut attribute_count,
+            "RuntimeVisibleParameterAnnotations",
+            &method.param_annotations,
+        );
+        write_parameter_annotations(
+            &mut pool,
+            &mut attributes,
+            &mut attribute_count,
+            "RuntimeInvisibleParameterAnnotations",
+            &method.param_invisible_annotations,
+        );
         push_u2(&mut methods_bytes, method.flags);
         push_u2(&mut methods_bytes, name_index);
         push_u2(&mut methods_bytes, descriptor_index);
@@ -311,6 +593,7 @@ pub(crate) fn compile_class(
     let mut class_attributes = Vec::new();
     let mut class_attribute_count = 0u16;
     if let Some(signature) = &class.signature {
+        inner_builder.add_signature(program, signature);
         let name = pool.utf8("Signature");
         let signature_index = pool.utf8(signature);
         push_u2(&mut class_attributes, name);
@@ -332,6 +615,12 @@ pub(crate) fn compile_class(
         push_u4(&mut class_attributes, 0);
         class_attribute_count += 1;
     }
+    add_annotation_inner_names(
+        &mut inner_builder,
+        program,
+        &class.annotations,
+        &class.invisible_annotations,
+    );
     annotation_attributes(
         &mut pool,
         &mut class_attributes,
@@ -342,19 +631,16 @@ pub(crate) fn compile_class(
     if let Some((enclosing_class, method_name, method_desc)) = &class.enclosing_method {
         let name = pool.utf8("EnclosingMethod");
         let class_index = pool.class(enclosing_class);
-        let method_index = pool.name_and_type(method_name, method_desc);
+        inner_builder.add_name(program, enclosing_class);
+        let method_index = if method_name.is_empty() || method_desc.is_empty() {
+            0
+        } else {
+            pool.name_and_type(method_name, method_desc)
+        };
         push_u2(&mut class_attributes, name);
         push_u4(&mut class_attributes, 4);
         push_u2(&mut class_attributes, class_index);
         push_u2(&mut class_attributes, method_index);
-        class_attribute_count += 1;
-    }
-    if let Some(host) = &class.nest_host {
-        let name = pool.utf8("NestHost");
-        let host_index = pool.class(host);
-        push_u2(&mut class_attributes, name);
-        push_u4(&mut class_attributes, 2);
-        push_u2(&mut class_attributes, host_index);
         class_attribute_count += 1;
     }
     if !class.nest_members.is_empty() {
@@ -362,7 +648,10 @@ pub(crate) fn compile_class(
         let member_indices: Vec<u16> = class
             .nest_members
             .iter()
-            .map(|member| pool.class(member))
+            .map(|member| {
+                inner_builder.add_name(program, member);
+                pool.class(member)
+            })
             .collect();
         let mut body = Vec::new();
         push_u2(&mut body, member_indices.len() as u16);
@@ -374,155 +663,13 @@ pub(crate) fn compile_class(
         class_attributes.extend_from_slice(&body);
         class_attribute_count += 1;
     }
-    let mut inner_entries: Vec<&ClassDecl> = Vec::new();
-    let mut seen_inner: Vec<String> = Vec::new();
-    if class.inner_name.is_some() {
-        if let Some(super_class) = program.class_by_internal(&class.super_name) {
-            if super_class.inner_name.is_some() {
-                inner_entries.push(super_class);
-                seen_inner.push(super_class.internal_name.clone());
-            }
-        }
-        if let Some(outer_name) = &class.outer {
-            if let Some(outer_class) = program.class_by_internal(outer_name) {
-                if outer_class.inner_name.is_some()
-                    && !seen_inner.contains(&outer_class.internal_name)
-                {
-                    inner_entries.push(outer_class);
-                    seen_inner.push(outer_class.internal_name.clone());
-                }
-            }
-        }
-        inner_entries.push(class);
-        seen_inner.push(class.internal_name.clone());
-    }
-    let mut referenced: Vec<&ClassDecl> = Vec::new();
-    let mut referenced_names: Vec<String> = vec![class.super_name.clone()];
-    referenced_names.extend(class.interfaces.iter().cloned());
-    for field in &class.fields {
-        if let Some(name) = field.ty.class_name() {
-            referenced_names.push(name.to_string());
-        } else if let JType::Array(_) = field.ty {
-            let descriptor = field.ty.descriptor();
-            if descriptor.starts_with("[L") && descriptor.ends_with(';') {
-                referenced_names.push(descriptor[2..descriptor.len() - 1].to_string());
-            }
-        }
-    }
-    for method in &class.methods {
-        if let Some(name) = method.return_ty.class_name() {
-            referenced_names.push(name.to_string());
-        }
-        for param in &method.params {
-            if let Some(name) = param.ty.class_name() {
-                referenced_names.push(name.to_string());
-            }
-        }
-        referenced_names.extend(method.throws.iter().cloned());
-        if let Some(signature) = &method.signature {
-            signature_class_names(signature, &mut referenced_names);
-        }
-    }
-    for field in &class.fields {
-        if let Some(signature) = &field.signature {
-            signature_class_names(signature, &mut referenced_names);
-        }
-    }
-    if let Some(signature) = &class.signature {
-        signature_class_names(signature, &mut referenced_names);
-    }
-    annotation_class_names(&class.annotations, &mut referenced_names);
-    annotation_class_names(&class.invisible_annotations, &mut referenced_names);
-    for field in &class.fields {
-        annotation_class_names(&field.annotations, &mut referenced_names);
-        annotation_class_names(&field.invisible_annotations, &mut referenced_names);
-    }
-    for method in &class.methods {
-        annotation_class_names(&method.annotations, &mut referenced_names);
-        annotation_class_names(&method.invisible_annotations, &mut referenced_names);
-    }
-    for name in &referenced_names {
-        if let Some(entry) = program.class_by_internal(name) {
-            if entry.inner_name.is_some() {
-                referenced.push(entry);
-            }
-        }
-    }
-    for pool_name in pool.class_names() {
-        if let Some(entry) = program.class_by_internal(pool_name) {
-            if entry.inner_name.is_some() {
-                referenced.push(entry);
-            }
-        } else if pool_name.starts_with("[L") && pool_name.ends_with(';') {
-            let inner = &pool_name[2..pool_name.len() - 1];
-            if let Some(entry) = program.class_by_internal(inner) {
-                if entry.inner_name.is_some() {
-                    referenced.push(entry);
-                }
-            }
-        }
-    }
-    if class.inner_name.is_some() {
-        for entry in referenced {
-            add_inner(entry, &mut inner_entries, &mut seen_inner);
-        }
-        let mut children: Vec<&ClassDecl> = program
-            .classes
-            .iter()
-            .filter(|entry| {
-                entry.inner_name.is_some()
-                    && entry.outer.as_deref() == Some(class.internal_name.as_str())
-            })
-            .collect();
-        children.reverse();
-        for child in children {
-            add_inner(child, &mut inner_entries, &mut seen_inner);
-        }
-    } else {
-        for member in &class.nest_members {
-            if let Some(child) = program.class_by_internal(member) {
-                add_inner(child, &mut inner_entries, &mut seen_inner);
-            }
-        }
-        for entry in referenced {
-            add_inner(entry, &mut inner_entries, &mut seen_inner);
-        }
-    }
-    if !inner_entries.is_empty() {
-        let name = pool.utf8("InnerClasses");
-        if class.inner_name.is_none() {
-            inner_entries.sort_by_key(|entry| {
-                pool.existing_class_index(&entry.internal_name)
-                    .unwrap_or(u16::MAX)
-            });
-        }
-        let entries: Vec<(u16, u16, u16, u16)> = inner_entries
-            .iter()
-            .map(|entry| {
-                let inner = pool.class(&entry.internal_name);
-                let outer = if entry.is_local {
-                    0
-                } else {
-                    entry.outer.as_deref().map_or(0, |outer| pool.class(outer))
-                };
-                let inner_name = entry
-                    .inner_name
-                    .as_deref()
-                    .map_or(0, |inner| pool.utf8(inner));
-                (inner, outer, inner_name, entry.inner_flags)
-            })
-            .collect();
-        let mut body = Vec::new();
-        push_u2(&mut body, entries.len() as u16);
-        for (inner, outer, inner_name, flags) in entries {
-            push_u2(&mut body, inner);
-            push_u2(&mut body, outer);
-            push_u2(&mut body, inner_name);
-            push_u2(&mut body, flags);
-        }
+    if let Some(host) = &class.nest_host {
+        let name = pool.utf8("NestHost");
+        let host_index = pool.class(host);
+        inner_builder.add_name(program, host);
         push_u2(&mut class_attributes, name);
-        push_u4(&mut class_attributes, body.len() as u32);
-        class_attributes.extend_from_slice(&body);
+        push_u4(&mut class_attributes, 2);
+        push_u2(&mut class_attributes, host_index);
         class_attribute_count += 1;
     }
     if !bootstraps.is_empty() {
@@ -548,22 +695,10 @@ pub(crate) fn compile_class(
         push_u4(&mut class_attributes, body.len() as u32);
         class_attributes.extend_from_slice(&body);
         class_attribute_count += 1;
-
-        let inner_name = pool.utf8("InnerClasses");
-        let lookup_class = pool.class("java/lang/invoke/MethodHandles$Lookup");
-        let method_handles_class = pool.class("java/lang/invoke/MethodHandles");
-        let lookup_name = pool.utf8("Lookup");
-        let mut body = Vec::new();
-        push_u2(&mut body, 1);
-        push_u2(&mut body, lookup_class);
-        push_u2(&mut body, method_handles_class);
-        push_u2(&mut body, lookup_name);
-        push_u2(&mut body, 0x0019);
-        push_u2(&mut class_attributes, inner_name);
-        push_u4(&mut class_attributes, body.len() as u32);
-        class_attributes.extend_from_slice(&body);
-        class_attribute_count += 1;
+        inner_builder.add_cp_since(program, &pool, &mut cp_scan);
     }
+    inner_builder.add_cp_since(program, &pool, &mut cp_scan);
+    inner_builder.write_entries(&mut pool, &mut class_attributes, &mut class_attribute_count);
 
     let mut out = Vec::new();
     out.extend_from_slice(&[0xca, 0xfe, 0xba, 0xbe]);
@@ -582,6 +717,45 @@ pub(crate) fn compile_class(
     push_u2(&mut out, class_attribute_count);
     out.extend_from_slice(&class_attributes);
     out
+}
+
+fn write_parameter_annotations(
+    pool: &mut ConstantPool,
+    attributes: &mut Vec<u8>,
+    attribute_count: &mut u16,
+    attribute_name: &str,
+    params: &[Vec<AnnotationDecl>],
+) {
+    if !params.iter().any(|annotations| !annotations.is_empty()) {
+        return;
+    }
+    let name = pool.utf8(attribute_name);
+    let mut body = Vec::new();
+    body.push(params.len() as u8);
+    for param in params {
+        push_u2(&mut body, param.len() as u16);
+        for annotation in param {
+            write_annotation(pool, annotation, &mut body);
+        }
+    }
+    push_u2(attributes, name);
+    push_u4(attributes, body.len() as u32);
+    attributes.extend_from_slice(&body);
+    *attribute_count += 1;
+}
+
+fn add_annotation_inner_names(
+    inner_builder: &mut InnerBuilder,
+    program: &Program,
+    visible: &[AnnotationDecl],
+    invisible: &[AnnotationDecl],
+) {
+    let mut names = Vec::new();
+    annotation_class_names(visible, &mut names);
+    annotation_class_names(invisible, &mut names);
+    for name in names {
+        inner_builder.add_name(program, &name);
+    }
 }
 
 fn annotation_attributes(
@@ -730,25 +904,71 @@ fn signature_class_names(signature: &str, out: &mut Vec<String>) {
     while index < bytes.len() {
         if bytes[index] == b'L' {
             index += 1;
-            let start = index;
-            while index < bytes.len() && bytes[index] != b';' && bytes[index] != b'<' {
-                index += 1;
-            }
-            if index > start {
-                out.push(String::from_utf8_lossy(&bytes[start..index]).into_owned());
-            }
-            while index < bytes.len() && bytes[index] != b';' {
-                index += 1;
-            }
+            parse_signature_class(bytes, &mut index, out, "");
+        } else {
+            index += 1;
         }
-        index += 1;
     }
 }
 
-fn add_inner<'a>(entry: &'a ClassDecl, entries: &mut Vec<&'a ClassDecl>, seen: &mut Vec<String>) {
-    if entry.inner_name.is_some() && !seen.contains(&entry.internal_name) {
-        seen.push(entry.internal_name.clone());
-        entries.push(entry);
+fn parse_signature_class(bytes: &[u8], index: &mut usize, out: &mut Vec<String>, prefix: &str) {
+    let mut cumulative = prefix.to_string();
+    loop {
+        let start = *index;
+        while *index < bytes.len() && !matches!(bytes[*index], b'<' | b'.' | b';') {
+            *index += 1;
+        }
+        let segment = String::from_utf8_lossy(&bytes[start..*index]).into_owned();
+        if cumulative.is_empty() {
+            cumulative = segment;
+        } else {
+            cumulative.push('$');
+            cumulative.push_str(&segment);
+        }
+        if !cumulative.is_empty() {
+            out.push(cumulative.clone());
+        }
+        if *index < bytes.len() && bytes[*index] == b'<' {
+            *index += 1;
+            parse_signature_type_args(bytes, index, out);
+        }
+        if *index < bytes.len() && bytes[*index] == b'.' {
+            *index += 1;
+            continue;
+        }
+        if *index < bytes.len() && bytes[*index] == b';' {
+            *index += 1;
+        }
+        break;
+    }
+}
+
+fn parse_signature_type_args(bytes: &[u8], index: &mut usize, out: &mut Vec<String>) {
+    while *index < bytes.len() && bytes[*index] != b'>' {
+        match bytes[*index] {
+            b'L' => {
+                *index += 1;
+                parse_signature_class(bytes, index, out, "");
+            }
+            b'T' => {
+                *index += 1;
+                while *index < bytes.len() && bytes[*index] != b';' {
+                    *index += 1;
+                }
+                if *index < bytes.len() {
+                    *index += 1;
+                }
+            }
+            b'+' | b'-' | b'*' | b'[' => {
+                *index += 1;
+            }
+            _ => {
+                *index += 1;
+            }
+        }
+    }
+    if *index < bytes.len() && bytes[*index] == b'>' {
+        *index += 1;
     }
 }
 
@@ -840,6 +1060,7 @@ fn encode_vti(pool: &mut ConstantPool, ty: &VType) -> Vec<u8> {
         VType::Double => vec![3],
         VType::Long => vec![4],
         VType::Null => vec![5],
+        VType::UninitializedThis => vec![6],
         VType::Object(name) => {
             let index = pool.class(name);
             let mut out = vec![7];

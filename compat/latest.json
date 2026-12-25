@@ -1,5 +1,5 @@
 {
-  "commit": "6dd81a464340e1beb5c07a442c0862bf1ecb774ce54d28a7946760eafd6098d5",
+  "commit": "ea5b30b1ef7de990adcf469cfefd57c3c65f9075c5fa46d8a7c409930e327cee",
   "compatible_files": [
     "4241573/T4241573.java",
     "4880220/T4880220.java",
@@ -1412,6 +1412,7 @@
     "generics/inference/T7015715.java",
     "generics/inference/T8028503/PrimitiveTypeInBoundForMethodRefTest.java",
     "generics/inference/T8044546/CrashImplicitLambdaTest.java",
+    "generics/odersky/BadTest2.java",
     "generics/odersky/Cell.java",
     "generics/parametricException/J.java",
     "generics/parametricException/ParametricException.java",
@@ -2479,7 +2480,7 @@
       "sprocket_length": 6343
     }
   ],
-  "generated_at": "2026-12-25T07:59:29Z",
+  "generated_at": "2026-12-25T08:22:16Z",
   "jdk": {
     "version": "openjdk version \"27.0.1.1\" 2026-11-17"
   },
@@ -2496,19 +2497,19 @@
   },
   "schema_version": 1,
   "summary": {
-    "builtin_compiled": 2450,
-    "compatibility_rate": 0.925306,
-    "compatible": 2267,
+    "builtin_compiled": 2451,
+    "compatibility_rate": 0.925337,
+    "compatible": 2268,
     "compile_rate": 1.0,
     "outcomes": {
       "class_bytes_mismatch": 183,
       "class_set_mismatch": 0,
-      "compatible": 2267,
+      "compatible": 2268,
       "compile_failed": 0,
       "compiler_crash": 0,
       "compiler_timeout": 0
     },
-    "reference_compiled": 2450,
+    "reference_compiled": 2451,
     "total_files": 5685
   }
 }

@@ -177,6 +177,10 @@ pub(crate) fn finish_class(
 
         signature: class_signature,
 
+        is_sealed: false,
+
+        permitted_subclasses: Vec::new(),
+
         annotations,
 
         invisible_annotations,

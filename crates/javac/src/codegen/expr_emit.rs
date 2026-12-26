@@ -167,8 +167,28 @@ impl<'a> MethodGen<'a> {
                         }
                         self.push_stack(VType::from_jtype(&array_ty));
                     } else {
-                        self.emit_int(0);
-                        self.emit_new_array(element);
+                        let sized_count = dims.iter().take_while(|dim| dim.is_some()).count();
+                        for size in dims.iter().take(sized_count).flatten() {
+                            self.emit_expr_as(size, &JType::Int);
+                        }
+                        if sized_count == 1 {
+                            let mut component = element.clone();
+                            for _ in 0..dims.len().saturating_sub(1) {
+                                component = JType::Array(Box::new(component));
+                            }
+                            self.emit_new_array(&component);
+                        } else if sized_count > 1 {
+                            let class_index = self.pool.class(&array_ty.descriptor());
+                            self.emit_u2(0xc5, class_index);
+                            self.code.push(sized_count as u8);
+                            for _ in 0..sized_count {
+                                self.pop_stack();
+                            }
+                            self.push_stack(VType::from_jtype(&array_ty));
+                        } else {
+                            self.emit_int(0);
+                            self.emit_new_array(element);
+                        }
                     }
                 }
                 array_ty

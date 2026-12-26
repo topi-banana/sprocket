@@ -76,6 +76,8 @@ pub(crate) fn add_interface_assertion_helpers(classes: &mut Vec<ClassDecl>) {
                 static_imports: template.static_imports.clone(),
                 static_wildcard_imports: template.static_wildcard_imports.clone(),
                 signature: None,
+                is_sealed: false,
+                permitted_subclasses: Vec::new(),
                 annotations: Vec::new(),
                 invisible_annotations: Vec::new(),
                 deprecated: false,

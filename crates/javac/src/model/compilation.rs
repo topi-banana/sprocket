@@ -105,6 +105,26 @@ pub(crate) fn extract_compilation_unit(
             classes.extend(nested);
         }
     }
+    for index in 0..classes.len() {
+        if classes[index].is_sealed && classes[index].permitted_subclasses.is_empty() {
+            let target = classes[index].internal_name.clone();
+            let mut permitted = Vec::new();
+            for (other_index, other) in classes.iter().enumerate() {
+                if other_index == index {
+                    continue;
+                }
+                if other.super_name == target
+                    || other
+                        .interfaces
+                        .iter()
+                        .any(|interface| interface == &target)
+                {
+                    permitted.push(other.internal_name.clone());
+                }
+            }
+            classes[index].permitted_subclasses = permitted;
+        }
+    }
     add_package_info(
         root,
         source_name,

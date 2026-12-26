@@ -109,6 +109,8 @@ pub(crate) struct ClassDecl {
     pub static_imports: BTreeMap<String, String>,
     pub static_wildcard_imports: Vec<String>,
     pub signature: Option<String>,
+    pub is_sealed: bool,
+    pub permitted_subclasses: Vec<String>,
     pub annotations: Vec<AnnotationDecl>,
     pub invisible_annotations: Vec<AnnotationDecl>,
     pub deprecated: bool,

@@ -221,7 +221,10 @@ pub(crate) fn compute_bridges(class: &ClassDecl, classes: &[ClassDecl]) -> Vec<M
         for method in &parent.methods {
             if method.is_constructor
                 || method.flags & (ACC_STATIC | ACC_PRIVATE) != 0
-                || method.flags & (0x0001 | 0x0004) == 0
+                || method.flags & 0x0001 == 0
+                || method.flags & 0x0400 != 0
+                || method.flags & ACC_FINAL != 0
+                || method.flags & ACC_SYNTHETIC != 0
             {
                 continue;
             }

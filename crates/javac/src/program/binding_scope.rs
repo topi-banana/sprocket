@@ -104,13 +104,14 @@ pub(crate) fn collect_local_binding_infos_stmt(
         } => {
             for resource in resources {
                 if let Some(name) = &resource.name {
-                    let ty = resource.ty.clone().unwrap_or_else(|| {
-                        resource
+                    let ty = match resource.ty.clone() {
+                        Some(ty) if !matches!(&ty, JType::Object(name) if name == "var") => ty,
+                        _ => resource
                             .init
                             .as_ref()
                             .map(simple_local_type)
-                            .unwrap_or_else(|| JType::Object("java/lang/Object".into()))
-                    });
+                            .unwrap_or_else(|| JType::Object("java/lang/Object".into())),
+                    };
                     out.push((name.clone(), ty, false));
                 }
             }

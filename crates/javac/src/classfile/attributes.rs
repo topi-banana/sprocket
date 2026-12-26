@@ -90,6 +90,26 @@ pub(crate) fn write_class_attributes(
         push_u2(&mut class_attributes, host_index);
         class_attribute_count += 1;
     }
+    if !class.permitted_subclasses.is_empty() {
+        let name = pool.utf8("PermittedSubclasses");
+        let subclass_indices: Vec<u16> = class
+            .permitted_subclasses
+            .iter()
+            .map(|subclass| {
+                inner_builder.add_name(program, subclass);
+                pool.class(subclass)
+            })
+            .collect();
+        let mut body = Vec::new();
+        push_u2(&mut body, subclass_indices.len() as u16);
+        for index in subclass_indices {
+            push_u2(&mut body, index);
+        }
+        push_u2(&mut class_attributes, name);
+        push_u4(&mut class_attributes, body.len() as u32);
+        class_attributes.extend_from_slice(&body);
+        class_attribute_count += 1;
+    }
     if !bootstraps.is_empty() {
         let name = pool.utf8("BootstrapMethods");
         let mut body = Vec::new();

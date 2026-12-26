@@ -46,6 +46,13 @@ impl<'a> Parser<'a> {
             };
             if Self::is_modifier_keyword(kind) {
                 idx = self.sig_after(idx);
+            } else if kind == SyntaxKind::Ident
+                && &self.src[self.tokens[idx].start..self.tokens[idx].end] == "non"
+                && self.kind_at_raw(self.sig_after(idx)) == Some(SyntaxKind::Minus)
+                && self.kind_at_raw(self.sig_after(self.sig_after(idx)))
+                    == Some(SyntaxKind::KwSealed)
+            {
+                idx = self.sig_after(self.sig_after(self.sig_after(idx)));
             } else if kind == SyntaxKind::At {
                 let next = self.kind_after(idx);
                 if next == Some(SyntaxKind::KwInterface) {

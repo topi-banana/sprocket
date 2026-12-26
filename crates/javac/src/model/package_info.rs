@@ -83,6 +83,8 @@ pub(crate) fn add_package_info(
             static_imports: ctx.resolver.static_imports.clone(),
             static_wildcard_imports: ctx.resolver.static_wildcard_imports.clone(),
             signature: None,
+            is_sealed: false,
+            permitted_subclasses: Vec::new(),
             annotations: visible,
             invisible_annotations: invisible,
             deprecated: false,

@@ -64,11 +64,44 @@ pub(crate) fn decode_unicode_escapes(source: &str) -> (String, Vec<u32>) {
                     code = (code << 4) | digit;
                 }
                 if valid {
-                    character = char::from_u32(code).unwrap_or('\u{FFFD}');
+                    let mut next_was_backslash = was_backslash;
                     width = p + 4 - index;
-                    let old_was_backslash = was_backslash;
+                    character = char::from_u32(code).unwrap_or('\u{FFFD}');
+                    if (0xD800..=0xDBFF).contains(&code) {
+                        let next_start = index + width;
+                        if chars.get(next_start) == Some(&'\\') {
+                            let mut np = next_start + 1;
+                            while np < chars.len() && chars[np] == 'u' {
+                                np += 1;
+                            }
+                            if np > next_start + 1 {
+                                let mut low = 0u32;
+                                let mut low_valid = true;
+                                for offset in 0..4 {
+                                    let Some(ch) = chars.get(np + offset).copied() else {
+                                        low_valid = false;
+                                        break;
+                                    };
+                                    let Some(digit) = java_hex_digit(ch) else {
+                                        low_valid = false;
+                                        break;
+                                    };
+                                    low = (low << 4) | digit;
+                                }
+                                if low_valid && (0xDC00..=0xDFFF).contains(&low) {
+                                    let scalar = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
+                                    if let Some(combined) = char::from_u32(scalar) {
+                                        character = combined;
+                                        width = np + 4 - index;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    let old_was_backslash = next_was_backslash;
+                    next_was_backslash = character == '\\' && !old_was_backslash;
                     was_unicode_escape = true;
-                    was_backslash = character == '\\' && !old_was_backslash;
+                    was_backslash = next_was_backslash;
                 } else {
                     // Broken escape: treat the backslash literally.
                     character = '\\';

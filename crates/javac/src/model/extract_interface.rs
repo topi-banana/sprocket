@@ -235,6 +235,8 @@ pub(crate) fn extract_interface(
         .iter()
         .filter_map(|method| method.body.as_ref())
         .any(block_has_assert);
+    let is_sealed = parse_sealed_modifier(node);
+    let permitted_subclasses = extract_permitted_subclasses(node, ctx);
     ctx.current_depth = previous_depth;
     ctx.current_this_level = previous_this_level;
     let result = Some(ClassDecl {
@@ -257,6 +259,8 @@ pub(crate) fn extract_interface(
         static_imports: ctx.resolver.static_imports.clone(),
         static_wildcard_imports: ctx.resolver.static_wildcard_imports.clone(),
         signature: class_signature,
+        is_sealed,
+        permitted_subclasses,
         annotations,
         invisible_annotations,
         deprecated,

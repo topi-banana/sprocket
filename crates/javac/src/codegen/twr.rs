@@ -13,11 +13,14 @@ impl<'a> MethodGen<'a> {
             return;
         };
         self.push_scope();
-        let ty = resource
-            .ty
-            .clone()
-            .or_else(|| resource.init.as_ref().map(|expr| self.expr_type(expr)))
-            .unwrap_or(JType::Object("java/lang/Object".into()));
+        let ty = match resource.ty.clone() {
+            Some(ty) if !is_var_type(&ty) => ty,
+            _ => resource
+                .init
+                .as_ref()
+                .map(|expr| self.expr_type(expr))
+                .unwrap_or(JType::Object("java/lang/Object".into())),
+        };
         let Some(init) = &resource.init else {
             self.emit_block(body);
             self.pop_scope();

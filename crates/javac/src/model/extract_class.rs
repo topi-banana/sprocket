@@ -228,7 +228,9 @@ pub(crate) fn extract_class(
             ctx,
             nested_classes,
         );
-    let class = finish_class(
+    let is_sealed = parse_sealed_modifier(node);
+    let permitted_subclasses = extract_permitted_subclasses(node, ctx);
+    let mut class = finish_class(
         node,
         name,
         internal_name,
@@ -256,6 +258,8 @@ pub(crate) fn extract_class(
         source_file,
         outer.is_some(),
     );
+    class.is_sealed = is_sealed;
+    class.permitted_subclasses = permitted_subclasses;
     ctx.current_depth = previous_depth;
     ctx.current_this_level = previous_this_level;
     ctx.class_stack.pop();

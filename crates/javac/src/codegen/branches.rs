@@ -1,0 +1,95 @@
+use super::*;
+
+impl<'a> MethodGen<'a> {
+    pub(crate) fn emit_branch(&mut self, opcode: u8, label: usize) {
+        let stack_after = self.stack.clone();
+        self.reference_label(label, stack_after);
+        self.flush_line();
+        let branch_pc = self.code.len() as u32;
+        self.code.push(opcode);
+        let position = self.code.len();
+        self.code.extend_from_slice(&[0, 0]);
+        self.fixups.push(Fixup {
+            position,
+            branch_pc,
+            label,
+            break_goto: false,
+            switch_break: false,
+            chain_follow: false,
+            no_chain: false,
+        });
+    }
+
+    pub(crate) fn emit_goto(&mut self, label: usize) {
+        self.emit_branch(0xa7, label);
+        self.reachable = false;
+    }
+
+    pub(crate) fn emit_goto_chain_follow(&mut self, label: usize) {
+        let stack_after = self.stack.clone();
+        self.reference_label(label, stack_after);
+        self.flush_line();
+        let branch_pc = self.code.len() as u32;
+        self.code.push(0xa7);
+        let position = self.code.len();
+        self.code.extend_from_slice(&[0, 0]);
+        self.fixups.push(Fixup {
+            position,
+            branch_pc,
+            label,
+            break_goto: false,
+            switch_break: false,
+            chain_follow: true,
+            no_chain: false,
+        });
+        self.reachable = false;
+    }
+
+    pub(crate) fn emit_goto_no_chain(&mut self, label: usize) {
+        let stack_after = self.stack.clone();
+        self.reference_label(label, stack_after);
+        self.flush_line();
+        let branch_pc = self.code.len() as u32;
+        self.code.push(0xa7);
+        let position = self.code.len();
+        self.code.extend_from_slice(&[0, 0]);
+        self.fixups.push(Fixup {
+            position,
+            branch_pc,
+            label,
+            break_goto: false,
+            switch_break: false,
+            chain_follow: false,
+            no_chain: true,
+        });
+        self.reachable = false;
+    }
+
+    pub(crate) fn emit_break_goto(&mut self, label: usize) {
+        self.emit_break_goto_with_switch(label, false);
+    }
+
+    pub(crate) fn emit_switch_break_goto(&mut self, label: usize) {
+        self.emit_break_goto_with_switch(label, true);
+    }
+
+    pub(crate) fn emit_break_goto_with_switch(&mut self, label: usize, switch_break: bool) {
+        let stack_after = self.stack.clone();
+        self.reference_label(label, stack_after);
+        self.flush_line();
+        let branch_pc = self.code.len() as u32;
+        self.code.push(0xa7);
+        let position = self.code.len();
+        self.code.extend_from_slice(&[0, 0]);
+        self.fixups.push(Fixup {
+            position,
+            branch_pc,
+            label,
+            break_goto: true,
+            switch_break,
+            chain_follow: false,
+            no_chain: false,
+        });
+        self.reachable = false;
+    }
+}

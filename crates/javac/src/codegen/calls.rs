@@ -170,7 +170,9 @@ impl<'a> MethodGen<'a> {
                 Expr::Field { receiver, .. } if kind != CallKind::Static => {
                     let receiver_semantic = self.expr_type(receiver);
                     self.emit_expr_typed(receiver);
-                    if let JType::Object(owner_name) = JType::Object(info.owner.clone()) {
+                    if let JType::Object(owner_name) = JType::Object(info.owner.clone())
+                        && !info.owner.starts_with('[')
+                    {
                         if receiver_semantic != JType::Object(owner_name.clone())
                             && receiver_semantic.is_reference()
                             && !self

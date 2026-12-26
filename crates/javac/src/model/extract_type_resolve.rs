@@ -147,6 +147,12 @@ pub(crate) fn type_from_ref(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> 
             if let Some(erased) = ctx.type_var_erasures.get(&name) {
                 return erased.clone();
             }
+            if let Some((qualifier, rest)) = name.split_once('.')
+                && let Some(JType::Object(base)) = ctx.type_var_erasures.get(qualifier)
+            {
+                let suffix = rest.replace('.', "$");
+                return JType::Object(format!("{base}${suffix}"));
+            }
             JType::Object(resolve_type_internal(&name, ctx))
         }
         SyntaxKind::ArrayType => {

@@ -18,15 +18,15 @@ from the compatibility denominator.
 | `.java` files scanned | 5685 |
 | OpenJDK `javac` compiled | 2450 |
 | `sprocket-javac` compiled | 2450 (100.00%) |
-| **Byte-for-byte identical** | **2267 (92.53%)** |
-| Latest run | 2026-12-25T15:55:38Z · `147a8b8eeaaa` |
+| **Byte-for-byte identical** | **2366 (96.57%)** |
+| Latest run | 2026-12-26T02:59:54Z · `bf80b7ed49f7` |
 
 ## Outcomes
 
 | Outcome | Files |
 | --- | ---: |
-| Byte-for-byte identical | 2267 |
-| Class bytes differ | 183 |
+| Byte-for-byte identical | 2366 |
+| Class bytes differ | 84 |
 | Class set differs | 0 |
 | Compile failed | 0 |
 | Compiler crash | 0 |
@@ -38,10 +38,10 @@ Rates use the OpenJDK-compiled file count as the denominator:
 - **Compatibility** — every emitted class file matches OpenJDK `javac` byte-for-byte.
 
 Full details and failure samples are recorded in `compat/latest.json`; history is
-stored in `compat/history.jsonl` (15 recorded run(s)).
+stored in `compat/history.jsonl` (16 recorded run(s)).
 
 <details>
-<summary>Byte-identical files (2267)</summary>
+<summary>Byte-identical files (2366)</summary>
 
 - `4241573/T4241573.java`
 - `4880220/T4880220.java`
@@ -64,7 +64,6 @@ stored in `compat/history.jsonl` (15 recorded run(s)).
 - `6390045/T6390045b.java`
 - `6394683/B.java`
 - `6394683/T6394683.java`
-- `6400872/T6400872.java`
 - `6402516/A.java`
 - `6402516/TestClass.java`
 - `6402516/TestLocalElements.java`
@@ -93,6 +92,7 @@ stored in `compat/history.jsonl` (15 recorded run(s)).
 - `6917288/GraphicalInstallerTest.java`
 - `6917288/T6917288.java`
 - `6948381/T6948381.java`
+- `6979683/TestCast6979683_GOOD.java`
 - `6996626/pack1/Symbol.java`
 - `7003595/T7003595b.java`
 - `7023703/T7023703pos.java`
@@ -102,17 +102,25 @@ stored in `compat/history.jsonl` (15 recorded run(s)).
 - `7144981/IgnoreIgnorableCharactersInInput.java`
 - `7153958/pkg/ClassToBeStaticallyImportedA.java`
 - `7153958/pkg/ClassToBeStaticallyImportedB.java`
+- `7167125/DiffResultAfterSameOperationInnerClasses.java`
 - `7182350/T7182350.java`
 - `8005931/CheckACC_STRICTFlagOnPkgAccessClassTest.java`
+- `8009170/RedundantByteCodeInArrayTest.java`
 - `8074306/TestSyntheticNullChecks.java`
 - `8133247/p/I.java`
 - `8167000/T8167000.java`
+- `8169345/T8169345a.java`
+- `8169345/T8169345b.java`
+- `8169345/T8169345c.java`
 - `8230827/T8230827.java`
 - `8245153/T8245153.java`
+- `8278078/ValidThisAndSuperInConstructorArgTest.java`
 - `8351232/Anno.java`
 - `8351232/Intf1.java`
 - `AbstractOverride.java`
+- `AccessMethods/AccessMethodsLHS.java`
 - `AccessMethods/BitwiseAssignment.java`
+- `AccessMethods/ChainedAssignment.java`
 - `AccessMethods/ConstructorAccess.java`
 - `AccessMethods/InternalHandshake.java`
 - `AccessMethods/LateAddition.java`
@@ -133,17 +141,9 @@ stored in `compat/history.jsonl` (15 recorded run(s)).
 - `ArrayCast.java`
 - `BadBreak.java`
 - `BadOptimization/DeadCode1.java`
+- `BadOptimization/DeadCode2.java`
 - `BadOptimization/DeadCode3.java`
-- `BadOptimization/DeadCode4.java`
-- `BadOptimization/DeadCode5.java`
-- `BadOptimization/DeadCode6.java`
-- `BadOptimization/Switch1.java`
-- `BadOptimization/Switch2.java`
-- `BoolArray.java`
-- `CastInterface2Array.java`
-- `CheckNoClassCastException.java`
-- `ClassCycle/ClassCycle1a.java`
 
-... and 2167 more.
+... and 2266 more.
 
 </details>

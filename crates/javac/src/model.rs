@@ -159,6 +159,7 @@ pub(crate) enum AccessorKind {
     FieldGet,
     FieldAssign,
     FieldBinary(AssignOp),
+    FieldIncDec(UnaryOp),
     MethodCall,
 }
 
@@ -169,6 +170,7 @@ pub(crate) struct AccessorInfo {
     pub member_name: String,
     pub member_desc: String,
     pub member_ty: JType,
+    pub member_static: bool,
     pub kind: AccessorKind,
 }
 
@@ -208,6 +210,8 @@ pub(crate) struct CaptureVar {
     pub source: String,
     pub field: String,
     pub ty: JType,
+    pub origin: String,
+    pub distance: u8,
 }
 
 #[derive(Debug, Clone)]
@@ -283,6 +287,7 @@ pub(crate) enum Stmt {
     Block(Block),
     LocalVar {
         ty: JType,
+        gtype_sig: Option<String>,
         declarations: Vec<LocalDeclaration>,
         line: u32,
         flags: u16,
@@ -321,6 +326,7 @@ pub(crate) enum Stmt {
     EnhancedFor {
         var_name: String,
         var_ty: JType,
+        gtype_sig: Option<String>,
         iterable: Expr,
         body: Box<Stmt>,
         line: u32,
@@ -360,6 +366,7 @@ pub(crate) enum Stmt {
 pub(crate) struct SwitchCaseDecl {
     pub labels: Vec<Option<Expr>>,
     pub statements: Vec<Stmt>,
+    pub is_arrow: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -453,20 +460,24 @@ pub(crate) enum Expr {
     Super(u32),
     QualifiedThis(String, u32),
     QualifiedSuper(String, u32),
+    SuperQualifier(Box<Expr>, u32),
     Field {
         receiver: Box<Expr>,
         name: String,
         type_args: Vec<JType>,
+        site_id: u32,
         line: u32,
     },
     Call {
         callee: Box<Expr>,
         args: Vec<Expr>,
+        site_id: u32,
         line: u32,
     },
     New {
         receiver: Option<Box<Expr>>,
         type_name: String,
+        type_sig: Option<String>,
         args: Vec<Expr>,
         line: u32,
     },
@@ -519,6 +530,7 @@ pub(crate) enum Expr {
     },
     Cast {
         ty: JType,
+        extra_bounds: Vec<JType>,
         expr: Box<Expr>,
         line: u32,
     },
@@ -540,6 +552,7 @@ impl Expr {
             | Self::Super(line)
             | Self::QualifiedThis(_, line)
             | Self::QualifiedSuper(_, line)
+            | Self::SuperQualifier(_, line)
             | Self::Field { line, .. }
             | Self::Call { line, .. }
             | Self::New { line, .. }
@@ -571,6 +584,7 @@ impl Expr {
             | Self::Super(line)
             | Self::QualifiedThis(_, line)
             | Self::QualifiedSuper(_, line)
+            | Self::SuperQualifier(_, line)
             | Self::Field { line, .. }
             | Self::Call { line, .. }
             | Self::New { line, .. }
@@ -833,6 +847,8 @@ pub(crate) struct ExtractContext<'a> {
     pub local_types: BTreeMap<String, String>,
     pub generic_enclosing_classes: BTreeSet<String>,
     pub type_supers: BTreeMap<String, (String, Vec<String>)>,
+    pub class_stack: Vec<(String, u32, bool, bool)>,
+    pub in_ctor_prologue: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -980,6 +996,7 @@ struct NestedOuter {
     local_index: usize,
     enclosing_method: Option<(String, String)>,
     enclosing_static: bool,
+    no_outer_this: bool,
 }
 
 pub(crate) fn extract_compilation_unit(
@@ -1046,6 +1063,8 @@ pub(crate) fn extract_compilation_unit(
             local_types: BTreeMap::new(),
             generic_enclosing_classes: BTreeSet::new(),
             type_supers: BTreeMap::new(),
+            class_stack: Vec::new(),
+            in_ctor_prologue: false,
         };
         let mut nested = Vec::new();
         let extracted = match concrete.kind() {
@@ -1109,6 +1128,8 @@ pub(crate) fn extract_compilation_unit(
             local_types: BTreeMap::new(),
             generic_enclosing_classes: BTreeSet::new(),
             type_supers: BTreeMap::new(),
+            class_stack: Vec::new(),
+            in_ctor_prologue: false,
         };
         let mut visible = Vec::new();
         let mut invisible = Vec::new();
@@ -2192,18 +2213,44 @@ fn extract_class(
         && !is_local
         && (declared_flags & ACC_STATIC != 0
             || outer.is_some_and(|parent| parent.parent_is_interface));
-    let needs_outer_instance = outer.is_some_and(|parent| {
-        if parent.local {
-            !parent.enclosing_static
+    let no_outer_this = outer.is_some_and(|parent| parent.no_outer_this);
+    let (needs_outer_instance, outer_target, this_level) = if let Some(parent) = outer {
+        if no_outer_this {
+            let parent_has_outer = ctx.class_stack.last().is_some_and(|entry| entry.3);
+            if parent_has_outer {
+                let mut idx = ctx.class_stack.len().saturating_sub(1);
+                while idx > 0 && ctx.class_stack[idx].2 {
+                    idx -= 1;
+                }
+                if idx > 0 {
+                    let target = &ctx.class_stack[idx - 1];
+                    (true, Some((target.0.clone(), target.1)), target.1 + 1)
+                } else {
+                    (false, None, 0)
+                }
+            } else {
+                (false, None, 0)
+            }
         } else {
-            !static_nested && !parent.parent_is_interface
+            let needs = if parent.local {
+                !parent.enclosing_static
+            } else {
+                !static_nested && !parent.parent_is_interface
+            };
+            if needs {
+                (
+                    true,
+                    Some((parent.internal.clone(), parent.this_level)),
+                    parent.this_level + 1,
+                )
+            } else {
+                (false, None, 0)
+            }
         }
-    });
-    let this_level = if needs_outer_instance {
-        outer.map_or(0, |parent| parent.this_level + 1)
     } else {
-        0
+        (false, None, 0)
     };
+    let _ = needs_outer_instance;
     let (outer_class, outer_field, inner_name, inner_flags) = if let Some(parent) = outer {
         let mut inner_flags = if parent.local {
             declared_flags & (ACC_FINAL | ACC_ABSTRACT)
@@ -2220,12 +2267,14 @@ fn extract_class(
             inner_flags |= ACC_PUBLIC | ACC_STATIC;
         }
         (
-            Some(parent.internal.clone()),
-            if needs_outer_instance {
-                Some(format!("this${}", parent.this_level))
+            if no_outer_this {
+                outer_target.as_ref().map(|(internal, _)| internal.clone())
             } else {
-                None
+                Some(parent.internal.clone())
             },
+            outer_target
+                .as_ref()
+                .map(|(_, level)| format!("this${}", level)),
             Some(name.clone()),
             inner_flags,
         )
@@ -2258,11 +2307,19 @@ fn extract_class(
     let previous_nest = ctx.current_nest_root.clone();
     let previous_method = ctx.current_method.clone();
     let previous_this_level = ctx.current_this_level;
+    let previous_ctor_prologue = ctx.in_ctor_prologue;
+    ctx.in_ctor_prologue = false;
     ctx.current_class = internal_name.clone();
     ctx.current_nest_root =
         outer.map_or_else(|| internal_name.clone(), |parent| parent.nest_root.clone());
     ctx.current_method = None;
     ctx.current_this_level = this_level;
+    ctx.class_stack.push((
+        internal_name.clone(),
+        this_level,
+        no_outer_this,
+        outer_class.is_some(),
+    ));
     let saved_names = ctx.type_var_names.clone();
     let saved_erasures = ctx.type_var_erasures.clone();
     if outer.is_some()
@@ -2415,6 +2472,7 @@ fn extract_class(
                         local_index: 0,
                         enclosing_method: None,
                         enclosing_static: false,
+                        no_outer_this: false,
                     };
                     if ctx
                         .local_types
@@ -2608,6 +2666,7 @@ fn extract_class(
     }
     ctx.current_depth = previous_depth;
     ctx.current_this_level = previous_this_level;
+    ctx.class_stack.pop();
     let result = Some(ClassDecl {
         name,
         internal_name,
@@ -2653,6 +2712,7 @@ fn extract_class(
     ctx.current_class = previous_class;
     ctx.current_nest_root = previous_nest;
     ctx.current_method = previous_method;
+    ctx.in_ctor_prologue = previous_ctor_prologue;
     result
 }
 
@@ -2842,6 +2902,7 @@ fn extract_enum(
                         local_index: 0,
                         enclosing_method: None,
                         enclosing_static: false,
+                        no_outer_this: false,
                     };
                     if ctx
                         .local_types
@@ -3271,6 +3332,7 @@ fn extract_interface(
                         local_index: 0,
                         enclosing_method: None,
                         enclosing_static: false,
+                        no_outer_this: false,
                     };
                     if ctx
                         .local_types
@@ -3653,10 +3715,13 @@ fn extract_constructor(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> Optio
     );
     let body_node = node.child_node(SyntaxKind::Block);
     let previous_method = ctx.current_method.clone();
+    let previous_ctor_prologue = ctx.in_ctor_prologue;
     ctx.current_method = Some(("<init>".into(), descriptor.clone(), false));
+    ctx.in_ctor_prologue = true;
     let body = body_node
         .as_ref()
         .and_then(|block| extract_block(block, ctx));
+    ctx.in_ctor_prologue = previous_ctor_prologue;
     ctx.current_method = previous_method;
     let line = ctx.lines.line(node.range().start());
     let closing_line = body_node.as_ref().map_or(line, |block| {
@@ -3774,6 +3839,23 @@ fn wrap_array(ty: JType, dims: usize) -> JType {
         result = JType::Array(Box::new(result));
     }
     result
+}
+
+fn name_is_type_in_scope(name: &str, ctx: &ExtractContext<'_>) -> bool {
+    if ctx.local_types.contains_key(name) {
+        return true;
+    }
+    if ctx.resolver.declared.contains_key(name) || ctx.resolver.imports.contains_key(name) {
+        return true;
+    }
+    if let Some(last) = ctx.current_class.rsplit('/').next() {
+        if let Some(simple) = last.rsplit('$').next() {
+            if simple == name {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 fn resolve_context_type_name(name: &str, ctx: &ExtractContext<'_>) -> String {
@@ -4396,7 +4478,20 @@ fn extract_block(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> Option<Bloc
     let mut statements = Vec::new();
     for statement in node.children_nodes(SyntaxKind::Statement) {
         if let Some(stmt) = extract_statement(&statement, ctx) {
+            let ends_prologue = matches!(
+                &stmt,
+                Stmt::Expr {
+                    expr: Expr::Call { callee, .. },
+                    ..
+                } if matches!(
+                    callee.as_ref(),
+                    Expr::Super(_) | Expr::This(_) | Expr::SuperQualifier(..) | Expr::QualifiedSuper(..)
+                )
+            );
             statements.push(stmt);
+            if ends_prologue {
+                ctx.in_ctor_prologue = false;
+            }
         }
     }
     Some(Block {
@@ -4412,7 +4507,9 @@ fn extract_statement(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> Option<
     match concrete.kind() {
         SyntaxKind::Block => extract_block(concrete, ctx).map(Stmt::Block),
         SyntaxKind::LocalVarDeclStmt => {
-            let ty = match concrete.child_node(SyntaxKind::TypeRef) {
+            let type_node = concrete.child_node(SyntaxKind::TypeRef);
+            let gtype_sig = type_node.as_ref().map(|ty| type_signature(ty, ctx));
+            let ty = match type_node {
                 Some(ty) => type_from_ref(&ty, ctx),
                 None => {
                     ctx.error(concrete, "missing variable type");
@@ -4422,6 +4519,7 @@ fn extract_statement(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> Option<
             let declarations = extract_local_declarations(concrete, ctx);
             Some(Stmt::LocalVar {
                 ty,
+                gtype_sig,
                 declarations,
                 line,
                 flags: parse_modifiers(concrete),
@@ -4479,14 +4577,15 @@ fn extract_statement(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> Option<
             let mut init = Vec::new();
             if let Some(for_init) = concrete.child_node(SyntaxKind::ForInit) {
                 if let Some(decl) = for_init.child_node(SyntaxKind::LocalVarDeclNoSemi) {
-                    let ty = decl
-                        .child_node(SyntaxKind::TypeRef)
-                        .map_or(JType::Object("java/lang/Object".into()), |ty| {
-                            type_from_ref(&ty, ctx)
-                        });
+                    let type_node = decl.child_node(SyntaxKind::TypeRef);
+                    let gtype_sig = type_node.as_ref().map(|ty| type_signature(ty, ctx));
+                    let ty = type_node.map_or(JType::Object("java/lang/Object".into()), |ty| {
+                        type_from_ref(&ty, ctx)
+                    });
                     let declarations = extract_local_declarations(&decl, ctx);
                     init.push(Stmt::LocalVar {
                         ty,
+                        gtype_sig,
                         declarations,
                         line,
                         flags: parse_modifiers(&decl),
@@ -4541,6 +4640,9 @@ fn extract_statement(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> Option<
             let mut cases = Vec::new();
             for case in concrete.children_nodes(SyntaxKind::SwitchCase) {
                 let label_node = case.child_node(SyntaxKind::SwitchLabel);
+                let is_arrow = label_node
+                    .as_ref()
+                    .is_some_and(|label| label.child_token(SyntaxKind::Arrow).is_some());
                 let mut labels = Vec::new();
                 if let Some(label_node) = label_node {
                     if label_node.child_token(SyntaxKind::KwDefault).is_some() {
@@ -4563,7 +4665,11 @@ fn extract_statement(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> Option<
                         statements.push(stmt);
                     }
                 }
-                cases.push(SwitchCaseDecl { labels, statements });
+                cases.push(SwitchCaseDecl {
+                    labels,
+                    statements,
+                    is_arrow,
+                });
             }
             Some(Stmt::Switch {
                 selector,
@@ -4676,7 +4782,9 @@ fn extract_statement(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> Option<
         }
         SyntaxKind::EmptyStmt => Some(Stmt::Empty(line)),
         SyntaxKind::EnhancedForStmt => {
-            let var_ty = match concrete.child_node(SyntaxKind::TypeRef) {
+            let var_type_node = concrete.child_node(SyntaxKind::TypeRef);
+            let gtype_sig = var_type_node.as_ref().map(|ty| type_signature(ty, ctx));
+            let var_ty = match var_type_node {
                 Some(ty) => type_from_ref(&ty, ctx),
                 None => {
                     ctx.error(concrete, "missing enhanced for variable type");
@@ -4695,6 +4803,7 @@ fn extract_statement(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> Option<
             Some(Stmt::EnhancedFor {
                 var_name,
                 var_ty,
+                gtype_sig,
                 iterable,
                 body,
                 line,
@@ -4731,6 +4840,10 @@ fn extract_statement(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> Option<
                 enclosing_static: enclosing
                     .as_ref()
                     .is_some_and(|(_, _, is_static)| *is_static),
+                no_outer_this: ctx.in_ctor_prologue
+                    && enclosing
+                        .as_ref()
+                        .is_some_and(|(method, _, is_static)| method == "<init>" && !*is_static),
             };
             let local_internal = format!("{}${}{}", ctx.current_class, local_index, local_name);
             ctx.local_types.insert(local_name.clone(), local_internal);
@@ -4890,9 +5003,12 @@ fn extract_expr(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> Option<Expr>
             }
             if member == "super" {
                 if let Expr::Name(name, _) = &receiver {
-                    return Some(Expr::QualifiedSuper(name.clone(), line));
+                    if name_is_type_in_scope(name, ctx) {
+                        return Some(Expr::QualifiedSuper(name.clone(), line));
+                    }
+                    return Some(Expr::SuperQualifier(Box::new(receiver), line));
                 }
-                return Some(Expr::Super(line));
+                return Some(Expr::SuperQualifier(Box::new(receiver), line));
             }
             let type_args = concrete
                 .child_node(SyntaxKind::TypeArgs)
@@ -4902,6 +5018,7 @@ fn extract_expr(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> Option<Expr>
                 receiver: Box::new(receiver),
                 name: member,
                 type_args,
+                site_id: 0,
                 line,
             })
         }
@@ -4931,6 +5048,7 @@ fn extract_expr(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> Option<Expr>
             Some(Expr::Call {
                 callee: Box::new(callee),
                 args,
+                site_id: 0,
                 line: call_line,
             })
         }
@@ -4963,9 +5081,11 @@ fn extract_expr(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> Option<Expr>
                 ctx.error(concrete, "anonymous classes are not supported");
                 return None;
             }
+            let type_sig = Some(type_signature(&ty, ctx));
             Some(Expr::New {
                 receiver,
                 type_name,
+                type_sig,
                 args,
                 line,
             })
@@ -5131,9 +5251,16 @@ fn extract_expr(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> Option<Expr>
         SyntaxKind::CastExpr => {
             let ty = concrete.child_node(SyntaxKind::TypeRef)?;
             let ty = type_from_ref(&ty, ctx);
+            let extra_bounds: Vec<JType> = concrete
+                .children_nodes(SyntaxKind::TypeRef)
+                .into_iter()
+                .skip(1)
+                .map(|bound| type_from_ref(&bound, ctx))
+                .collect();
             let expr = extract_expr(&concrete.child_node(SyntaxKind::Expr)?, ctx)?;
             Some(Expr::Cast {
                 ty,
+                extra_bounds,
                 expr: Box::new(expr),
                 line,
             })
@@ -5254,8 +5381,14 @@ fn replace_field_constants(expr: &Expr, fields: &[FieldDecl]) -> Expr {
             rhs: Box::new(replace_field_constants(rhs, fields)),
             line: *line,
         },
-        Expr::Cast { ty, expr, line } => Expr::Cast {
+        Expr::Cast {
+            ty,
+            extra_bounds,
+            expr,
+            line,
+        } => Expr::Cast {
             ty: ty.clone(),
+            extra_bounds: extra_bounds.clone(),
             expr: Box::new(replace_field_constants(expr, fields)),
             line: *line,
         },

@@ -11,6 +11,8 @@ extern crate alloc;
 
 mod classfile;
 mod codegen;
+mod generic;
+mod jdk_generic;
 mod jdk_lookup;
 mod jdk_table;
 mod model;

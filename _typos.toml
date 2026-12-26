@@ -1,5 +1,10 @@
 [files]
-extend-exclude = ["target", "vendor/openjdk", "crates/javac/src/jdk_table.rs"]
+extend-exclude = [
+  "target",
+  "vendor/openjdk",
+  "crates/javac/src/jdk_table.rs",
+  "crates/javac/src/jdk_generic.rs",
+]
 
 [default.extend-identifiers]
 getMessager = "getMessager"

@@ -44,7 +44,11 @@ pub(crate) fn method_candidates(program: &Program, start: &str, name: &str) -> V
                 if method.name != name {
                     continue;
                 }
-                if !constructor && !is_start && method.flags & ACC_STATIC != 0 {
+                if !constructor
+                    && !is_start
+                    && method.flags & ACC_STATIC != 0
+                    && class.flags & crate::model::ACC_INTERFACE != 0
+                {
                     continue;
                 }
                 if !constructor
@@ -73,7 +77,7 @@ pub(crate) fn method_candidates(program: &Program, start: &str, name: &str) -> V
             }
         } else if let Some(info) = crate::jdk_lookup::class_info(&current) {
             for sig in crate::jdk_lookup::methods_named(&current, name) {
-                if !constructor && !is_start && sig.is_static {
+                if !constructor && !is_start && sig.is_static && info.is_interface {
                     continue;
                 }
                 let info = jdk_method_info(sig, &current);

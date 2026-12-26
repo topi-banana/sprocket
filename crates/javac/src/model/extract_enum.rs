@@ -131,6 +131,8 @@ pub(crate) fn extract_enum(
         static_imports: ctx.resolver.static_imports.clone(),
         static_wildcard_imports: ctx.resolver.static_wildcard_imports.clone(),
         signature: Some(class_signature),
+        is_sealed: false,
+        permitted_subclasses: Vec::new(),
         annotations,
         invisible_annotations,
         deprecated,

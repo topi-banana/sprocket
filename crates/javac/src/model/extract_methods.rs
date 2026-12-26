@@ -233,6 +233,15 @@ pub(crate) fn parse_modifiers(node: &SyntaxNode) -> u16 {
     }
     flags
 }
+pub(crate) fn parse_sealed_modifier(node: &SyntaxNode) -> bool {
+    node.children_nodes(SyntaxKind::Modifier)
+        .iter()
+        .any(|modifier| {
+            modifier
+                .first_token()
+                .is_some_and(|token| token.kind() == SyntaxKind::KwSealed)
+        })
+}
 pub(crate) fn trailing_array_dims(node: &SyntaxNode) -> usize {
     node.children()
         .iter()

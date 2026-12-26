@@ -27,6 +27,18 @@ impl<'a> Parser<'a> {
                 self.node(SyntaxKind::Modifier, |p| {
                     p.bump();
                 });
+            } else if self.at(SyntaxKind::Ident)
+                && self.sig_index(0).is_some_and(|idx| {
+                    &self.src[self.tokens[idx].start..self.tokens[idx].end] == "non"
+                })
+                && self.nth_sig_kind(1) == Some(SyntaxKind::Minus)
+                && self.nth_sig_kind(2) == Some(SyntaxKind::KwSealed)
+            {
+                self.node(SyntaxKind::Modifier, |p| {
+                    p.bump();
+                    p.bump();
+                    p.bump();
+                });
             } else {
                 break;
             }

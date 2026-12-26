@@ -15,6 +15,27 @@ impl<'a> MethodGen<'a> {
             self.emit_twr(resources, body, *line, resources.len() > 1);
             return;
         }
+        if resources.is_empty() {
+            let has_body = !body.statements.is_empty();
+            let has_catchers = !catches.is_empty();
+            let has_finally = finally
+                .as_ref()
+                .is_some_and(|block| !block.statements.is_empty());
+            if !has_catchers && !has_finally {
+                self.emit_block(body);
+                return;
+            }
+            if !has_body {
+                if has_finally {
+                    if let Some(finally_block) = finally {
+                        self.emit_block(finally_block);
+                    }
+                } else {
+                    self.emit_block(body);
+                }
+                return;
+            }
+        }
         let start_pc = self.code.len() as u32;
         let try_entry_defined = self.defined.clone();
         let throwable_ty = JType::Object("java/lang/Throwable".into());

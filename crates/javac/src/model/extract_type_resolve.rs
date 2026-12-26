@@ -94,6 +94,23 @@ pub(crate) fn resolve_type_internal(name: &str, ctx: &ExtractContext<'_>) -> Str
         resolve_context_type_name(name, ctx)
     }
 }
+pub(crate) fn extract_permitted_subclasses(
+    node: &SyntaxNode,
+    ctx: &mut ExtractContext<'_>,
+) -> Vec<String> {
+    let Some(clause) = node.child_node(SyntaxKind::PermitsClause) else {
+        return Vec::new();
+    };
+    let mut result = Vec::new();
+    if let Some(list) = clause.child_node(SyntaxKind::TypeList) {
+        for ty in list.children_nodes(SyntaxKind::TypeRef) {
+            if let JType::Object(name) = type_from_ref(&ty, ctx) {
+                result.push(name);
+            }
+        }
+    }
+    result
+}
 pub(crate) fn type_from_ref(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> JType {
     let concrete = if node.kind() == SyntaxKind::TypeRef {
         node.children()

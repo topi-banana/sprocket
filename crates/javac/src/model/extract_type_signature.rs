@@ -119,6 +119,7 @@ pub(crate) fn type_signature(node: &SyntaxNode, ctx: &ExtractContext<'_>) -> Str
                 } else {
                     Some(&args_signature)
                 },
+                !name.contains('.'),
                 ctx,
             )
         }
@@ -128,6 +129,7 @@ pub(crate) fn type_signature(node: &SyntaxNode, ctx: &ExtractContext<'_>) -> Str
 pub(crate) fn named_type_signature(
     internal: &str,
     own_args: Option<&str>,
+    implicit_outer_args: bool,
     ctx: &ExtractContext<'_>,
 ) -> String {
     let (package_prefix, rest) = match internal.rfind('/') {
@@ -163,7 +165,7 @@ pub(crate) fn named_type_signature(
             .iter()
             .filter(|name| ctx.type_var_names.iter().any(|var| var == *name))
             .collect();
-        if !child_static && !parent_active_names.is_empty() {
+        if implicit_outer_args && !child_static && !parent_active_names.is_empty() {
             out.push('<');
             for name in parent_active_names {
                 out.push('T');

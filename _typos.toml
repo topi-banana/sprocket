@@ -2,8 +2,8 @@
 extend-exclude = [
   "target",
   "vendor/openjdk",
-  "crates/javac/src/jdk_table.rs",
-  "crates/javac/src/jdk_generic.rs",
+  "crates/javac/src/jdk_table",
+  "crates/javac/src/jdk_generic",
 ]
 
 [default.extend-identifiers]

@@ -172,19 +172,17 @@ impl<'a> MethodGen<'a> {
                     self.emit_expr_typed(receiver);
                     if let JType::Object(owner_name) = JType::Object(info.owner.clone())
                         && !info.owner.starts_with('[')
+                        && receiver_semantic != JType::Object(owner_name.clone())
+                        && receiver_semantic.is_reference()
+                        && !self
+                            .program
+                            .is_assignable(&receiver_semantic, &JType::Object(owner_name))
                     {
-                        if receiver_semantic != JType::Object(owner_name.clone())
-                            && receiver_semantic.is_reference()
-                            && !self
-                                .program
-                                .is_assignable(&receiver_semantic, &JType::Object(owner_name))
-                        {
-                            self.convert_stack_line(
-                                &receiver_semantic,
-                                &JType::Object(info.owner.clone()),
-                                Some(line),
-                            );
-                        }
+                        self.convert_stack_line(
+                            &receiver_semantic,
+                            &JType::Object(info.owner.clone()),
+                            Some(line),
+                        );
                     }
                 }
                 Expr::Field { receiver, .. } if self.receiver_class_name(receiver).is_none() => {

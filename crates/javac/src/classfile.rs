@@ -44,10 +44,18 @@ impl InnerBuilder {
             if class.inner_name.is_none() {
                 return;
             }
-            let outer_chain = class
-                .outer
-                .clone()
-                .filter(|outer| !outer.is_empty() && outer != name);
+            let outer_chain = if class.is_local {
+                class
+                    .enclosing_method
+                    .as_ref()
+                    .map(|(owner, _, _)| owner.clone())
+                    .filter(|owner| !owner.is_empty() && owner != name)
+            } else {
+                class
+                    .outer
+                    .clone()
+                    .filter(|outer| !outer.is_empty() && outer != name)
+            };
             let outer = if class.is_local {
                 None
             } else {
@@ -220,7 +228,8 @@ pub(crate) fn compile_class(
         // its body is generated, so populate their constant pool entries first
         // while preserving the classfile method ordering of `class.methods`.
         let mut slots: Vec<Option<CompiledMethod>> = vec![None; class.methods.len()];
-        for (index, method) in class.methods.iter().enumerate() {
+        for index in (0..class.methods.len()).rev() {
+            let method = &class.methods[index];
             if method.accessor.is_some() {
                 slots[index] = Some(MethodGen::compile(
                     program,
@@ -676,20 +685,63 @@ pub(crate) fn compile_class(
         let name = pool.utf8("BootstrapMethods");
         let mut body = Vec::new();
         push_u2(&mut body, bootstraps.len() as u16);
-        let recipe_indices: Vec<u16> = bootstraps
+        const TYPE_SWITCH_DESCRIPTOR: &str = "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;[Ljava/lang/Object;)Ljava/lang/invoke/CallSite;";
+        let all_concat = bootstraps
             .iter()
-            .map(|bootstrap| pool.string(&bootstrap.recipe))
-            .collect();
-        let method_ref = pool.method_handle(
-            6,
-            "java/lang/invoke/StringConcatFactory",
-            "makeConcatWithConstants",
-            STRING_CONCAT_DESCRIPTOR,
-        );
-        for recipe_index in recipe_indices {
-            push_u2(&mut body, method_ref);
-            push_u2(&mut body, 1);
-            push_u2(&mut body, recipe_index);
+            .all(|bootstrap| matches!(bootstrap, BootstrapMethod::StringConcat { .. }));
+        if all_concat {
+            let recipe_indices: Vec<u16> = bootstraps
+                .iter()
+                .map(|bootstrap| match bootstrap {
+                    BootstrapMethod::StringConcat { recipe } => pool.string(recipe),
+                    BootstrapMethod::TypeSwitch { .. } => 0,
+                })
+                .collect();
+            let method_ref = pool.method_handle(
+                6,
+                "java/lang/invoke/StringConcatFactory",
+                "makeConcatWithConstants",
+                STRING_CONCAT_DESCRIPTOR,
+            );
+            for recipe_index in recipe_indices {
+                push_u2(&mut body, method_ref);
+                push_u2(&mut body, 1);
+                push_u2(&mut body, recipe_index);
+            }
+        } else {
+            let mut prepared: Vec<(u16, Vec<u16>)> = Vec::new();
+            for bootstrap in bootstraps {
+                match bootstrap {
+                    BootstrapMethod::StringConcat { recipe } => {
+                        let recipe_index = pool.string(&recipe);
+                        let method_ref = pool.method_handle(
+                            6,
+                            "java/lang/invoke/StringConcatFactory",
+                            "makeConcatWithConstants",
+                            STRING_CONCAT_DESCRIPTOR,
+                        );
+                        prepared.push((method_ref, vec![recipe_index]));
+                    }
+                    BootstrapMethod::TypeSwitch { args } => {
+                        let arg_indices: Vec<u16> =
+                            args.iter().map(|arg| pool.string(arg)).collect();
+                        let method_ref = pool.method_handle(
+                            6,
+                            "java/lang/runtime/SwitchBootstraps",
+                            "typeSwitch",
+                            TYPE_SWITCH_DESCRIPTOR,
+                        );
+                        prepared.push((method_ref, arg_indices));
+                    }
+                }
+            }
+            for (method_ref, arg_indices) in prepared {
+                push_u2(&mut body, method_ref);
+                push_u2(&mut body, arg_indices.len() as u16);
+                for arg_index in arg_indices {
+                    push_u2(&mut body, arg_index);
+                }
+            }
         }
         push_u2(&mut class_attributes, name);
         push_u4(&mut class_attributes, body.len() as u32);
@@ -1061,6 +1113,11 @@ fn encode_vti(pool: &mut ConstantPool, ty: &VType) -> Vec<u8> {
         VType::Long => vec![4],
         VType::Null => vec![5],
         VType::UninitializedThis => vec![6],
+        VType::Uninitialized(offset) => {
+            let mut out = vec![8];
+            push_u2(&mut out, *offset);
+            out
+        }
         VType::Object(name) => {
             let index = pool.class(name);
             let mut out = vec![7];

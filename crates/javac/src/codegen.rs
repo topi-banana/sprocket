@@ -1,15 +1,21 @@
 use alloc::boxed::Box;
+use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
+use core::cell::RefCell;
 
+use crate::generic::{
+    ClassGeneric, GType, MethodGeneric, parse_class_signature, parse_field_signature,
+    parse_method_signature, parse_type_signature,
+};
 use crate::model::{
     ACC_PRIVATE, ACC_STATIC, AccessorInfo, AccessorKind, AssignOp, BinOp, Block, ClassDecl,
     ConstValue, Expr, InitItem, JType, MethodDecl, Stmt, SwitchCaseDecl, UnaryOp,
     jtype_from_descriptor, jtypes_from_descriptor, resolve_type_name,
 };
 use crate::pool::ConstantPool;
-use crate::program::{FieldInfo, MethodInfo, Program, is_subtype};
+use crate::program::{FieldInfo, MethodInfo, Program, assignable_with_boxing, is_subtype};
 
 /// Verification type used for stack maps and stack tracking.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,6 +27,7 @@ pub(crate) enum VType {
     Long,
     Null,
     UninitializedThis,
+    Uninitialized(u16),
     Object(String),
 }
 
@@ -60,7 +67,9 @@ fn vtype_to_jtype(ty: &VType) -> JType {
         VType::Float => JType::Float,
         VType::Double => JType::Double,
         VType::Null => JType::Null,
-        VType::UninitializedThis | VType::Top => JType::Object("java/lang/Object".into()),
+        VType::UninitializedThis | VType::Uninitialized(_) | VType::Top => {
+            JType::Object("java/lang/Object".into())
+        }
     }
 }
 
@@ -80,9 +89,10 @@ pub(crate) struct CompiledLocalVar {
     pub slot: u16,
 }
 
-#[derive(Debug, Clone)]
-pub(crate) struct BootstrapMethod {
-    pub recipe: String,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum BootstrapMethod {
+    StringConcat { recipe: String },
+    TypeSwitch { args: alloc::vec::Vec<String> },
 }
 
 #[derive(Debug, Clone)]
@@ -116,6 +126,7 @@ pub(crate) struct CompiledMethod {
 struct LocalVarInfo {
     name: String,
     ty: JType,
+    gty: GType,
     slot: u16,
     start: u32,
     end: Option<u32>,
@@ -135,11 +146,21 @@ struct LabelInfo {
 }
 
 #[derive(Debug, Clone)]
+struct CallGenericInfo {
+    return_gtype: GType,
+    param_gtypes: Vec<GType>,
+    bounds: BTreeMap<String, GType>,
+    return_erased: JType,
+}
+
+#[derive(Debug, Clone)]
 struct Fixup {
     position: usize,
     branch_pc: u32,
     label: usize,
     break_goto: bool,
+    switch_break: bool,
+    chain_follow: bool,
     no_chain: bool,
 }
 
@@ -155,6 +176,7 @@ struct LoopContext {
     continue_label: Option<usize>,
     finalizer_depth: usize,
     scope_depth: usize,
+    is_switch: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -218,9 +240,13 @@ fn method_candidates(program: &Program, start: &str, name: &str) -> Vec<MethodIn
             continue;
         }
         visited.push(current.clone());
+        let is_start = current == start;
         if let Some(class) = program.class_by_internal(&current) {
             for method in &class.methods {
                 if method.name != name {
+                    continue;
+                }
+                if !constructor && !is_start && method.flags & ACC_STATIC != 0 {
                     continue;
                 }
                 if !constructor
@@ -249,6 +275,9 @@ fn method_candidates(program: &Program, start: &str, name: &str) -> Vec<MethodIn
             }
         } else if let Some(info) = crate::jdk_lookup::class_info(&current) {
             for sig in crate::jdk_lookup::methods_named(&current, name) {
+                if !constructor && !is_start && sig.is_static {
+                    continue;
+                }
                 let info = jdk_method_info(sig, &current);
                 if !constructor
                     && result
@@ -285,7 +314,32 @@ fn choose_method(
         .filter(|method| method.params.len() == arg_types.len())
         .cloned()
         .collect();
-    let assignable: Vec<&MethodInfo> = arity
+    let pick_most_specific = |pool: Vec<&MethodInfo>, boxing: bool| -> Option<MethodInfo> {
+        if pool.is_empty() {
+            return None;
+        }
+        for candidate in &pool {
+            let more_specific = pool.iter().all(|other| {
+                candidate.descriptor == other.descriptor
+                    || candidate
+                        .params
+                        .iter()
+                        .zip(&other.params)
+                        .all(|(left, right)| {
+                            if boxing {
+                                assignable_with_boxing(left, right, program.classes_slice())
+                            } else {
+                                program.is_assignable(left, right)
+                            }
+                        })
+            });
+            if more_specific {
+                return Some((*candidate).clone());
+            }
+        }
+        Some((*pool[0]).clone())
+    };
+    let strict: Vec<&MethodInfo> = arity
         .iter()
         .filter(|method| {
             method
@@ -295,20 +349,21 @@ fn choose_method(
                 .all(|(param, arg)| program.is_assignable(arg, param))
         })
         .collect();
-    if !assignable.is_empty() {
-        for candidate in &assignable {
-            if assignable.iter().all(|other| {
-                candidate.descriptor == other.descriptor
-                    || candidate
-                        .params
-                        .iter()
-                        .zip(&other.params)
-                        .all(|(left, right)| program.is_assignable(left, right))
-            }) {
-                return Some((*candidate).clone());
-            }
-        }
-        return Some((*assignable[0]).clone());
+    if let Some(selected) = pick_most_specific(strict, false) {
+        return Some(selected);
+    }
+    let loose: Vec<&MethodInfo> = arity
+        .iter()
+        .filter(|method| {
+            method
+                .params
+                .iter()
+                .zip(arg_types)
+                .all(|(param, arg)| assignable_with_boxing(arg, param, program.classes_slice()))
+        })
+        .collect();
+    if let Some(selected) = pick_most_specific(loose, true) {
+        return Some(selected);
     }
     let mut varargs: Vec<MethodInfo> = candidates
         .into_iter()
@@ -323,51 +378,55 @@ fn choose_method(
             method.params[..fixed]
                 .iter()
                 .zip(&arg_types[..fixed])
-                .all(|(param, arg)| program.is_assignable(arg, param))
+                .all(|(param, arg)| assignable_with_boxing(arg, param, program.classes_slice()))
                 && arg_types[fixed..]
                     .iter()
                     .all(|arg| varargs_arg_compatible(program, arg, element))
         })
         .collect();
     if !varargs.is_empty() {
-        Some(varargs.remove(0))
+        let mut best = varargs.remove(0);
+        for candidate in varargs {
+            let a_fixed = best.params.len().saturating_sub(1);
+            let b_fixed = candidate.params.len().saturating_sub(1);
+            let mut more = true;
+            let arg_len = arg_types.len();
+            for index in 0..arg_len {
+                let left = if index < a_fixed {
+                    &candidate.params[index]
+                } else {
+                    match candidate.params.last() {
+                        Some(JType::Array(element)) => element.as_ref(),
+                        Some(other) => other,
+                        None => &JType::Object("java/lang/Object".into()),
+                    }
+                };
+                let right = if index < b_fixed {
+                    &best.params[index]
+                } else {
+                    match best.params.last() {
+                        Some(JType::Array(element)) => element.as_ref(),
+                        Some(other) => other,
+                        None => &JType::Object("java/lang/Object".into()),
+                    }
+                };
+                if !assignable_with_boxing(left, right, program.classes_slice()) {
+                    more = false;
+                    break;
+                }
+            }
+            if more {
+                best = candidate;
+            }
+        }
+        Some(best)
     } else {
         arity.into_iter().next()
     }
 }
 
-fn wrapper_type(ty: &JType) -> Option<JType> {
-    let name = match ty {
-        JType::Boolean => "java/lang/Boolean",
-        JType::Byte => "java/lang/Byte",
-        JType::Short => "java/lang/Short",
-        JType::Char => "java/lang/Character",
-        JType::Int => "java/lang/Integer",
-        JType::Long => "java/lang/Long",
-        JType::Float => "java/lang/Float",
-        JType::Double => "java/lang/Double",
-        _ => return None,
-    };
-    Some(JType::Object(name.into()))
-}
-
 fn varargs_arg_compatible(program: &Program, arg: &JType, element: &JType) -> bool {
-    if program.is_assignable(arg, element) {
-        return true;
-    }
-    if let Some(wrapper) = wrapper_type(arg) {
-        if program.is_assignable(&wrapper, element) {
-            return true;
-        }
-    }
-    if let JType::Object(_) = arg {
-        if let Some(unboxed) = crate::codegen::unboxed_type(arg) {
-            if program.is_assignable(&unboxed, element) {
-                return true;
-            }
-        }
-    }
-    false
+    assignable_with_boxing(arg, element, program.classes_slice())
 }
 
 fn external_method_info(
@@ -496,6 +555,7 @@ fn resolve_field_in_hierarchy(program: &Program, start: &str, name: &str) -> Opt
                         constant: field.constant.clone(),
                     });
                 }
+                return None;
             }
             for interface in class.interfaces.iter().rev() {
                 stack.push(interface.clone());
@@ -582,6 +642,7 @@ pub(crate) fn collect_constant_refs(program: &Program, class: &ClassDecl) -> Vec
         lines: Vec::new(),
         pending_line: None,
         last_line: None,
+        suppress_next_line: false,
         locals: Vec::new(),
         scopes: Vec::new(),
         stack: Vec::new(),
@@ -596,6 +657,11 @@ pub(crate) fn collect_constant_refs(program: &Program, class: &ClassDecl) -> Vec
         finalizers: Vec::new(),
         this_initialized: true,
         this_init_pc: None,
+        type_bounds: BTreeMap::new(),
+        expected_gtype: None,
+        raw_field_access: false,
+        in_instance_init: false,
+        call_generic_cache: RefCell::new(BTreeMap::new()),
     };
     let mut out = Vec::new();
     let mut tasks: Vec<(u32, usize, usize)> = Vec::new();
@@ -682,6 +748,7 @@ pub(crate) struct MethodGen<'a> {
     lines: Vec<(u32, u32)>,
     pending_line: Option<u32>,
     last_line: Option<u32>,
+    suppress_next_line: bool,
     locals: Vec<LocalVarInfo>,
     scopes: Vec<Vec<usize>>,
     stack: Vec<VType>,
@@ -696,6 +763,11 @@ pub(crate) struct MethodGen<'a> {
     finalizers: Vec<FinalizerFrame>,
     this_initialized: bool,
     this_init_pc: Option<u32>,
+    type_bounds: BTreeMap<String, GType>,
+    expected_gtype: Option<GType>,
+    raw_field_access: bool,
+    in_instance_init: bool,
+    call_generic_cache: RefCell<BTreeMap<(usize, usize, usize), CallGenericInfo>>,
 }
 
 impl<'a> MethodGen<'a> {
@@ -719,6 +791,7 @@ impl<'a> MethodGen<'a> {
             lines: Vec::new(),
             pending_line: None,
             last_line: None,
+            suppress_next_line: false,
             locals: Vec::new(),
             scopes: Vec::new(),
             stack: Vec::new(),
@@ -733,6 +806,11 @@ impl<'a> MethodGen<'a> {
             finalizers: Vec::new(),
             this_initialized: !method.is_constructor,
             this_init_pc: None,
+            type_bounds: BTreeMap::new(),
+            expected_gtype: None,
+            raw_field_access: false,
+            in_instance_init: false,
+            call_generic_cache: RefCell::new(BTreeMap::new()),
         };
         generator.emit_method();
         generator.finish()
@@ -907,49 +985,8 @@ impl<'a> MethodGen<'a> {
                 if self.program.is_assignable(&right_ty, &left_ty) {
                     return left.clone();
                 }
-                if let (JType::Object(left_name), JType::Object(right_name)) = (&left_ty, &right_ty)
-                {
-                    let mut current = Some(left_name.clone());
-                    let mut guard = 0;
-                    while let Some(name) = current {
-                        guard += 1;
-                        if guard > 64 {
-                            break;
-                        }
-                        if self.program.is_assignable(
-                            &JType::Object(right_name.clone()),
-                            &JType::Object(name.clone()),
-                        ) {
-                            if name != "java/lang/Object" {
-                                return VType::Object(name);
-                            }
-                            break;
-                        }
-                        current = if let Some(class) = self.program.class_by_internal(&name) {
-                            if class.super_name.is_empty() || class.super_name == "java/lang/Object"
-                            {
-                                None
-                            } else {
-                                Some(class.super_name.clone())
-                            }
-                        } else if let Some(info) = crate::jdk_lookup::class_info(&name) {
-                            if info.super_name.is_empty() || info.super_name == "java/lang/Object" {
-                                None
-                            } else {
-                                Some(info.super_name.to_string())
-                            }
-                        } else {
-                            None
-                        };
-                    }
-                }
-                let serializable = JType::Object("java/io/Serializable".into());
-                if self.program.is_assignable(&left_ty, &serializable)
-                    && self.program.is_assignable(&right_ty, &serializable)
-                {
-                    return VType::Object("java/io/Serializable".into());
-                }
-                VType::Object("java/lang/Object".into())
+                let lub = self.common_supertype_of(&[left_ty, right_ty]);
+                VType::from_jtype(&lub)
             }
             (VType::UninitializedThis, VType::Object(name))
                 if name == &self.class.internal_name =>
@@ -1032,12 +1069,34 @@ impl<'a> MethodGen<'a> {
             branch_pc,
             label,
             break_goto: false,
+            switch_break: false,
+            chain_follow: false,
             no_chain: false,
         });
     }
 
     fn emit_goto(&mut self, label: usize) {
         self.emit_branch(0xa7, label);
+        self.reachable = false;
+    }
+
+    fn emit_goto_chain_follow(&mut self, label: usize) {
+        let stack_after = self.stack.clone();
+        self.reference_label(label, stack_after);
+        self.flush_line();
+        let branch_pc = self.code.len() as u32;
+        self.code.push(0xa7);
+        let position = self.code.len();
+        self.code.extend_from_slice(&[0, 0]);
+        self.fixups.push(Fixup {
+            position,
+            branch_pc,
+            label,
+            break_goto: false,
+            switch_break: false,
+            chain_follow: true,
+            no_chain: false,
+        });
         self.reachable = false;
     }
 
@@ -1054,12 +1113,22 @@ impl<'a> MethodGen<'a> {
             branch_pc,
             label,
             break_goto: false,
+            switch_break: false,
+            chain_follow: false,
             no_chain: true,
         });
         self.reachable = false;
     }
 
     fn emit_break_goto(&mut self, label: usize) {
+        self.emit_break_goto_with_switch(label, false);
+    }
+
+    fn emit_switch_break_goto(&mut self, label: usize) {
+        self.emit_break_goto_with_switch(label, true);
+    }
+
+    fn emit_break_goto_with_switch(&mut self, label: usize, switch_break: bool) {
         let stack_after = self.stack.clone();
         self.reference_label(label, stack_after);
         self.flush_line();
@@ -1072,6 +1141,8 @@ impl<'a> MethodGen<'a> {
             branch_pc,
             label,
             break_goto: true,
+            switch_break,
+            chain_follow: false,
             no_chain: false,
         });
         self.reachable = false;
@@ -1158,9 +1229,11 @@ impl<'a> MethodGen<'a> {
 
     fn declare_local(&mut self, name: &str, ty: JType, slot: u16, start: u32) {
         let index = self.locals.len();
+        let gty = GType::from_jtype(&ty);
         self.locals.push(LocalVarInfo {
             name: name.to_string(),
             ty,
+            gty,
             slot,
             start,
             end: None,
@@ -1185,6 +1258,16 @@ impl<'a> MethodGen<'a> {
             .map(|(_, local)| (local.slot, local.ty.clone()))
     }
 
+    fn active_local_gtype(&self, name: &str) -> Option<GType> {
+        self.locals
+            .iter()
+            .enumerate()
+            .rev()
+            .filter(|(index, _)| *index >= self.local_visibility_floor)
+            .find(|(_, local)| local.end.is_none() && local.name == name)
+            .map(|(_, local)| local.gty.clone())
+    }
+
     fn end_all_locals(&mut self) {
         let pc = self.code.len() as u32;
         for local in &mut self.locals {
@@ -1200,17 +1283,41 @@ impl<'a> MethodGen<'a> {
     // ------------------------------------------------------------------
 
     fn emit_method(&mut self) {
+        self.type_bounds.clear();
+        if let Some(class_generic) = self.class_generic_info(&self.class.internal_name) {
+            for (name, bound) in class_generic.bounds {
+                self.type_bounds.insert(name, bound);
+            }
+        }
+        let method_generic = self.method.signature.as_deref().map(parse_method_signature);
+        if let Some(method_generic) = &method_generic {
+            for (name, bound) in &method_generic.bounds {
+                self.type_bounds.insert(name.clone(), bound.clone());
+            }
+        }
         self.push_scope();
         let is_static = self.method.flags & ACC_STATIC != 0;
         let mut next_slot = 0u16;
         if !is_static {
             let this_ty = JType::Object(self.class.internal_name.clone());
             self.declare_local("this", this_ty, next_slot, 0);
+            let this_gtype = self.self_gtype();
+            if let Some(local) = self.locals.last_mut() {
+                local.gty = this_gtype;
+            }
             next_slot += 1;
         }
-        for param in &self.method.params {
+        for (index, param) in self.method.params.iter().enumerate() {
             let size = param.ty.slots();
             self.declare_local(&param.name, param.ty.clone(), next_slot, 0);
+            let param_gtype = method_generic
+                .as_ref()
+                .and_then(|generic| generic.params.get(index))
+                .cloned()
+                .unwrap_or_else(|| GType::from_jtype(&param.ty));
+            if let Some(local) = self.locals.last_mut() {
+                local.gty = param_gtype;
+            }
             next_slot += size;
         }
         self.max_locals = next_slot;
@@ -1327,65 +1434,101 @@ impl<'a> MethodGen<'a> {
         self.set_line(self.class.line);
         let receiver_ty = JType::Object(accessor.acc_owner.clone());
         let receiver_vtype = VType::from_jtype(&receiver_ty);
+        let field_vtype = VType::from_jtype(&accessor.member_ty);
         match &accessor.kind {
             AccessorKind::FieldGet => {
-                self.emit_op(0x2a);
-                self.push_stack(receiver_vtype);
                 let field = self.pool.fieldref(
                     &accessor.member_owner,
                     &accessor.member_name,
                     &accessor.member_desc,
                 );
-                self.pop_stack();
-                self.emit_u2(0xb4, field);
-                self.push_stack(VType::from_jtype(&accessor.member_ty));
+                if accessor.member_static {
+                    self.emit_u2(0xb2, field);
+                } else {
+                    self.emit_op(0x2a);
+                    self.push_stack(receiver_vtype);
+                    self.pop_stack();
+                    self.emit_u2(0xb4, field);
+                }
+                self.push_stack(field_vtype);
                 self.pop_stack();
                 self.emit_op(return_opcode(&accessor.member_ty));
             }
             AccessorKind::FieldAssign => {
-                self.emit_op(0x2a);
-                self.push_stack(receiver_vtype);
-                self.emit_load(&accessor.member_ty, 1);
-                let value_vtype = VType::from_jtype(&accessor.member_ty);
-                self.emit_op(if accessor.member_ty.is_wide() {
-                    0x5b
-                } else {
-                    0x5a
-                });
-                self.push_stack(value_vtype.clone());
                 let field = self.pool.fieldref(
                     &accessor.member_owner,
                     &accessor.member_name,
                     &accessor.member_desc,
                 );
-                self.emit_u2(0xb5, field);
-                self.pop_stack();
-                self.pop_stack();
-                self.pop_stack();
-                self.push_stack(value_vtype);
-                self.pop_stack();
+                if accessor.member_static {
+                    self.emit_load(&accessor.member_ty, 0);
+                    let value = self.pop_stack();
+                    self.push_stack(value.clone());
+                    self.push_stack(value.clone());
+                    self.emit_op(if accessor.member_ty.is_wide() {
+                        0x5c
+                    } else {
+                        0x59
+                    });
+                    self.emit_u2(0xb3, field);
+                    self.pop_stack();
+                    self.push_stack(value);
+                    self.pop_stack();
+                } else {
+                    self.emit_op(0x2a);
+                    self.push_stack(receiver_vtype);
+                    self.emit_load(&accessor.member_ty, 1);
+                    let value = self.pop_stack();
+                    let receiver = self.pop_stack();
+                    self.push_stack(value.clone());
+                    self.push_stack(receiver);
+                    self.push_stack(value.clone());
+                    self.emit_op(if accessor.member_ty.is_wide() {
+                        0x5d
+                    } else {
+                        0x5a
+                    });
+                    self.emit_u2(0xb5, field);
+                    self.pop_stack();
+                    self.pop_stack();
+                    self.push_stack(value);
+                    self.pop_stack();
+                }
                 self.emit_op(return_opcode(&accessor.member_ty));
             }
             AccessorKind::FieldBinary(op) => {
-                self.emit_op(0x2a);
-                self.push_stack(receiver_vtype.clone());
-                self.emit_op(0x59);
-                self.push_stack(receiver_vtype);
                 let field = self.pool.fieldref(
                     &accessor.member_owner,
                     &accessor.member_name,
                     &accessor.member_desc,
                 );
-                self.pop_stack();
-                self.emit_u2(0xb4, field);
-                self.push_stack(VType::from_jtype(&accessor.member_ty));
-                let rhs_ty = self
-                    .method
-                    .params
-                    .get(1)
-                    .map(|param| param.ty.clone())
-                    .unwrap_or_else(|| accessor.member_ty.clone());
-                self.emit_load(&rhs_ty, 1);
+                if accessor.member_static {
+                    self.emit_u2(0xb2, field);
+                    self.push_stack(field_vtype.clone());
+                    self.pop_stack();
+                } else {
+                    self.emit_op(0x2a);
+                    self.push_stack(receiver_vtype.clone());
+                    self.emit_op(0x59);
+                    self.push_stack(receiver_vtype);
+                    self.pop_stack();
+                    self.emit_u2(0xb4, field);
+                    self.push_stack(field_vtype.clone());
+                }
+                let rhs_ty = if accessor.member_static {
+                    self.method
+                        .params
+                        .first()
+                        .map(|param| param.ty.clone())
+                        .unwrap_or_else(|| accessor.member_ty.clone())
+                } else {
+                    self.method
+                        .params
+                        .get(1)
+                        .map(|param| param.ty.clone())
+                        .unwrap_or_else(|| accessor.member_ty.clone())
+                };
+                self.emit_load(&rhs_ty, usize::from(!accessor.member_static) as u16);
                 let bin = assign_to_binop(*op);
                 let promoted = if accessor.member_ty.is_int_like() {
                     JType::Int
@@ -1394,20 +1537,123 @@ impl<'a> MethodGen<'a> {
                 };
                 self.emit_binary_opcode_for_type(bin, &promoted);
                 self.convert_stack(&promoted, &accessor.member_ty);
-                let result_vtype = VType::from_jtype(&accessor.member_ty);
-                self.emit_op(if accessor.member_ty.is_wide() {
-                    0x5b
+                let value = self.pop_stack();
+                if accessor.member_static {
+                    self.push_stack(value.clone());
+                    self.push_stack(value.clone());
+                    self.emit_op(if accessor.member_ty.is_wide() {
+                        0x5c
+                    } else {
+                        0x59
+                    });
+                    self.emit_u2(0xb3, field);
+                    self.pop_stack();
+                    self.push_stack(value);
+                    self.pop_stack();
                 } else {
-                    0x5a
-                });
-                self.push_stack(result_vtype.clone());
-                self.emit_u2(0xb5, field);
-                self.pop_stack();
-                self.pop_stack();
-                self.pop_stack();
-                self.push_stack(result_vtype);
-                self.pop_stack();
+                    let receiver = self.pop_stack();
+                    self.push_stack(value.clone());
+                    self.push_stack(receiver);
+                    self.push_stack(value.clone());
+                    self.emit_op(if accessor.member_ty.is_wide() {
+                        0x5d
+                    } else {
+                        0x5a
+                    });
+                    self.emit_u2(0xb5, field);
+                    self.pop_stack();
+                    self.pop_stack();
+                    self.push_stack(value);
+                    self.pop_stack();
+                }
                 self.emit_op(return_opcode(&accessor.member_ty));
+            }
+            AccessorKind::FieldIncDec(op) => {
+                let is_post = matches!(op, UnaryOp::PostInc | UnaryOp::PostDec);
+                let delta = if matches!(op, UnaryOp::PreDec | UnaryOp::PostDec) {
+                    -1
+                } else {
+                    1
+                };
+                let field = self.pool.fieldref(
+                    &accessor.member_owner,
+                    &accessor.member_name,
+                    &accessor.member_desc,
+                );
+                if accessor.member_static {
+                    self.emit_u2(0xb2, field);
+                    self.push_stack(field_vtype.clone());
+                    if is_post {
+                        self.emit_op(if accessor.member_ty.is_wide() {
+                            0x5a
+                        } else {
+                            0x59
+                        });
+                        self.push_stack(field_vtype.clone());
+                    }
+                    self.emit_inc_dec_value(&accessor.member_ty, delta);
+                    if !is_post {
+                        self.emit_op(if accessor.member_ty.is_wide() {
+                            0x5a
+                        } else {
+                            0x59
+                        });
+                        self.push_stack(field_vtype.clone());
+                    }
+                    self.emit_u2(0xb3, field);
+                    self.pop_stack();
+                    self.push_stack(field_vtype);
+                    self.pop_stack();
+                    self.emit_op(return_opcode(&accessor.member_ty));
+                } else {
+                    self.emit_op(0x2a);
+                    self.push_stack(receiver_vtype.clone());
+                    self.emit_op(0x59);
+                    self.push_stack(receiver_vtype.clone());
+                    if is_post {
+                        self.emit_u2(0xb4, field);
+                        self.pop_stack();
+                        self.push_stack(field_vtype.clone());
+                        self.emit_op(if accessor.member_ty.is_wide() {
+                            0x5b
+                        } else {
+                            0x5a
+                        });
+                        // stack: [old, recv, old]
+                        let old = self.pop_stack();
+                        let recv = self.pop_stack();
+                        let _first = self.pop_stack();
+                        self.push_stack(old.clone());
+                        self.push_stack(recv);
+                        self.push_stack(old);
+                        self.emit_inc_dec_value(&accessor.member_ty, delta);
+                        self.pop_stack();
+                        self.pop_stack();
+                        self.emit_u2(0xb5, field);
+                        self.push_stack(field_vtype);
+                        self.pop_stack();
+                        self.emit_op(return_opcode(&accessor.member_ty));
+                    } else {
+                        self.emit_u2(0xb4, field);
+                        self.pop_stack();
+                        self.push_stack(field_vtype.clone());
+                        self.emit_inc_dec_value(&accessor.member_ty, delta);
+                        self.emit_op(if accessor.member_ty.is_wide() {
+                            0x5b
+                        } else {
+                            0x5a
+                        });
+                        let new = self.pop_stack();
+                        let recv = self.pop_stack();
+                        self.push_stack(new.clone());
+                        self.push_stack(recv);
+                        self.push_stack(new);
+                        self.pop_stack();
+                        self.pop_stack();
+                        self.emit_u2(0xb5, field);
+                        self.emit_op(return_opcode(&accessor.member_ty));
+                    }
+                }
             }
             AccessorKind::MethodCall => {
                 let param_types: Vec<JType> = self
@@ -1429,7 +1675,7 @@ impl<'a> MethodGen<'a> {
                     &accessor.member_name,
                     &accessor.member_desc,
                 );
-                self.emit_u2(0xb7, method);
+                self.emit_u2(if accessor.member_static { 0xb8 } else { 0xb7 }, method);
                 if accessor.member_ty != JType::Void {
                     self.push_stack(VType::from_jtype(&accessor.member_ty));
                     self.pop_stack();
@@ -1786,54 +2032,160 @@ impl<'a> MethodGen<'a> {
         }
     }
 
-    fn common_supertype_of(&self, types: &[JType]) -> JType {
+    fn type_closure(&self, ty: &JType) -> Vec<JType> {
+        let mut out = Vec::new();
+        let mut visited: Vec<String> = Vec::new();
+        self.collect_type_closure(ty, &mut out, &mut visited);
+        out
+    }
+
+    fn collect_type_closure(&self, ty: &JType, out: &mut Vec<JType>, visited: &mut Vec<String>) {
+        let key = ty.descriptor();
+        if visited.iter().any(|entry| entry == &key) {
+            return;
+        }
+        visited.push(key);
+        match ty {
+            JType::Object(name) => {
+                if name == "java/lang/Object" {
+                    out.push(ty.clone());
+                    return;
+                }
+                let is_interface = self
+                    .program
+                    .class_by_internal(name)
+                    .is_some_and(|class| class.flags & crate::model::ACC_INTERFACE != 0)
+                    || crate::jdk_lookup::is_interface(name);
+                out.push(ty.clone());
+                let (super_name, interfaces) =
+                    if let Some(class) = self.program.class_by_internal(name) {
+                        (class.super_name.clone(), class.interfaces.clone())
+                    } else if let Some(info) = crate::jdk_lookup::class_info(name) {
+                        (
+                            info.super_name.to_string(),
+                            info.interfaces.iter().map(|s| (*s).to_string()).collect(),
+                        )
+                    } else {
+                        ("java/lang/Object".into(), Vec::new())
+                    };
+                // For interfaces, defer Object until after superinterfaces to
+                // mirror javac's closure ordering of specific interfaces first.
+                if !is_interface && !super_name.is_empty() && super_name != name.as_str() {
+                    self.collect_type_closure(&JType::Object(super_name), out, visited);
+                }
+                for interface in interfaces {
+                    if interface != name.as_str() {
+                        self.collect_type_closure(&JType::Object(interface), out, visited);
+                    }
+                }
+                if is_interface {
+                    self.collect_type_closure(
+                        &JType::Object("java/lang/Object".into()),
+                        out,
+                        visited,
+                    );
+                }
+            }
+            JType::Array(_) => {
+                out.push(ty.clone());
+                out.push(JType::Object("java/io/Serializable".into()));
+                out.push(JType::Object("java/lang/Cloneable".into()));
+                out.push(JType::Object("java/lang/Object".into()));
+            }
+            _ => out.push(ty.clone()),
+        }
+    }
+
+    fn common_supertype_candidates(&self, types: &[JType]) -> Vec<JType> {
         let Some(first) = types.first() else {
-            return JType::Object("java/lang/Object".into());
+            return alloc::vec![JType::Object("java/lang/Object".into())];
         };
         if types.len() == 1 {
-            return first.clone();
+            return alloc::vec![first.clone()];
         }
-        let mut candidates: Vec<JType> = Vec::new();
-        let mut current = Some(first.clone());
-        let mut guard = 0;
-        while let Some(candidate) = current {
-            guard += 1;
-            if guard > 64 {
-                break;
-            }
-            candidates.push(candidate.clone());
-            let JType::Object(name) = candidate else {
-                break;
-            };
-            let next = if let Some(class) = self.program.class_by_internal(&name) {
-                if class.super_name == "java/lang/Object" {
-                    Some(JType::Object("java/lang/Object".into()))
-                } else {
-                    Some(JType::Object(class.super_name.clone()))
-                }
-            } else if let Some(info) = crate::jdk_lookup::class_info(&name) {
-                if info.super_name.is_empty() {
-                    None
-                } else {
-                    Some(JType::Object(info.super_name.to_string()))
-                }
-            } else {
-                None
-            };
-            if next.as_ref() == Some(&JType::Object(name.clone())) {
-                break;
-            }
-            current = next;
+        if types.iter().all(|ty| ty == first) {
+            return alloc::vec![first.clone()];
         }
-        for candidate in candidates {
+        for candidate in types {
             if types
                 .iter()
-                .all(|ty| self.program.is_assignable(ty, &candidate))
+                .all(|ty| ty == candidate || self.program.is_assignable(ty, candidate))
             {
-                return candidate;
+                return alloc::vec![candidate.clone()];
             }
         }
-        JType::Object("java/lang/Object".into())
+        if types.iter().all(|ty| matches!(ty, JType::Array(_))) {
+            let elements: Vec<JType> = types
+                .iter()
+                .map(|ty| match ty {
+                    JType::Array(element) => element.as_ref().clone(),
+                    other => other.clone(),
+                })
+                .collect();
+            if elements.iter().all(|ty| ty == &elements[0]) {
+                return alloc::vec![first.clone()];
+            }
+            if elements.iter().any(|ty| !ty.is_reference()) {
+                return alloc::vec![JType::Object("java/io/Serializable".into())];
+            }
+            let element = self
+                .common_supertype_candidates(&elements)
+                .into_iter()
+                .next()
+                .unwrap_or_else(|| JType::Object("java/lang/Object".into()));
+            return alloc::vec![JType::Array(Box::new(element))];
+        }
+        let first_closure = self.type_closure(first);
+        let other_closures: Vec<Vec<JType>> =
+            types[1..].iter().map(|ty| self.type_closure(ty)).collect();
+        let common: Vec<JType> = first_closure
+            .into_iter()
+            .filter(|candidate| {
+                other_closures
+                    .iter()
+                    .all(|closure| closure.iter().any(|ty| ty == candidate))
+            })
+            .collect();
+        if common.is_empty() {
+            return alloc::vec![JType::Object("java/lang/Object".into())];
+        }
+        let minimal: Vec<JType> = common
+            .iter()
+            .filter(|candidate| {
+                !common.iter().any(|other| {
+                    other != *candidate && self.program.is_assignable(other, candidate)
+                })
+            })
+            .cloned()
+            .collect();
+        let minimal = if minimal.is_empty() { common } else { minimal };
+        let is_interface = |ty: &JType| match ty {
+            JType::Object(name) => {
+                self.program
+                    .class_by_internal(name)
+                    .is_some_and(|class| class.flags & crate::model::ACC_INTERFACE != 0)
+                    || crate::jdk_lookup::is_interface(name)
+            }
+            _ => false,
+        };
+        let mut ordered: Vec<JType> = minimal
+            .iter()
+            .filter(|ty| !is_interface(ty))
+            .cloned()
+            .collect();
+        ordered.extend(minimal.into_iter().filter(|ty| is_interface(ty)));
+        if ordered.is_empty() {
+            alloc::vec![JType::Object("java/lang/Object".into())]
+        } else {
+            ordered
+        }
+    }
+
+    fn common_supertype_of(&self, types: &[JType]) -> JType {
+        self.common_supertype_candidates(types)
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| JType::Object("java/lang/Object".into()))
     }
 
     fn push_split_handlers_multi(
@@ -2126,6 +2478,11 @@ impl<'a> MethodGen<'a> {
                     && field.flags & 0x0010 != 0
                     && field.constant.is_some()
                     && field.owner != self.class.internal_name
+                    && !is_subtype(
+                        &JType::Object(self.class.internal_name.clone()),
+                        &JType::Object(field.owner.clone()),
+                        &self.program.classes,
+                    )
                 {
                     out.push(field.owner);
                 }
@@ -2180,8 +2537,10 @@ impl<'a> MethodGen<'a> {
             .iter()
             .position(|statement| constructor_call(statement).is_some());
         if let Some(position) = call_position {
-            let (is_this, args_ref) = constructor_call(&statements[position]).unwrap();
+            let (is_this, args_ref, qualifier_ref) =
+                constructor_call(&statements[position]).unwrap();
             let args = args_ref.to_vec();
+            let qualifier = qualifier_ref.cloned();
             let call_line = first_line(&statements[position]);
             if position > 0 {
                 self.emit_statements_no_scope(&statements[..position]);
@@ -2208,16 +2567,28 @@ impl<'a> MethodGen<'a> {
             let mut arg_types: Vec<JType> = args.iter().map(|arg| self.expr_type(arg)).collect();
             if let Some(outer_ty) = &target_outer_ty {
                 arg_types.insert(0, JType::Object(outer_ty.clone()));
-                let current_outer = self
-                    .program
-                    .class_by_internal(&self.class.internal_name)
-                    .filter(|class| class.outer_field.is_some())
-                    .and_then(|class| class.outer.clone());
-                if let Some(current_outer) = current_outer {
-                    self.emit_load(&JType::Object(current_outer), 1);
-                } else if let Some(outer) = &self.class.outer {
-                    let _ = self.emit_enclosing_instance(outer);
+                if let Some(qualifier) = &qualifier {
+                    self.emit_expr_as(qualifier, &JType::Object(outer_ty.clone()));
+                    self.emit_op(0x59);
+                    if let Some(top) = self.stack.last() {
+                        self.push_stack(top.clone());
+                    }
+                    let require = self.pool.methodref(
+                        "java/util/Objects",
+                        "requireNonNull",
+                        "(Ljava/lang/Object;)Ljava/lang/Object;",
+                    );
+                    self.pop_stack();
+                    self.emit_u2(0xb8, require);
+                    self.push_stack(VType::Object("java/lang/Object".into()));
+                    self.pop_stack();
+                    self.emit_op(0x57);
+                } else if !self.emit_enclosing_instance(outer_ty) {
+                    self.emit_op(0x2a);
+                    self.push_stack(self.current_this_vtype());
                 }
+            } else if let Some(qualifier) = &qualifier {
+                self.emit_expr_void(qualifier);
             }
             let target_caps: Vec<crate::model::CaptureVar> = self
                 .program
@@ -2237,23 +2608,39 @@ impl<'a> MethodGen<'a> {
                 || make_ctor_descriptor(&arg_types),
                 |info| info.descriptor.clone(),
             );
-            let user_params = method_info.as_ref().map(|m| {
-                if target_outer_ty.is_some() && !m.params.is_empty() {
-                    &m.params[1..]
-                } else {
-                    &m.params[..]
-                }
-            });
-            self.emit_arguments(&args, user_params);
+            let user_params: Vec<JType> = method_info
+                .as_ref()
+                .map(|m| {
+                    let start = usize::from(target_outer_ty.is_some() && !m.params.is_empty());
+                    let end = m.params.len().saturating_sub(target_caps.len());
+                    m.params[start.min(end)..end].to_vec()
+                })
+                .unwrap_or_default();
+            let pack_varargs = self.should_pack_varargs(method_info.as_ref(), &args, &user_params);
+            self.emit_invocation_args(
+                &args,
+                Some(&user_params),
+                pack_varargs,
+                method_info
+                    .as_ref()
+                    .is_some_and(|info| info.varargs_generic),
+                &[],
+                None,
+            );
             if !target_caps.is_empty() {
                 let line = call_line;
                 for cap in &target_caps {
-                    let value_expr = Expr::Name(cap.source.clone(), line);
-                    self.emit_expr_as(&value_expr, &cap.ty);
+                    if let Some((slot, ty)) = self.constructor_capture_param_slot(&cap.origin) {
+                        self.emit_load(&ty, slot);
+                    } else {
+                        let value_expr = Expr::Name(cap.source.clone(), line);
+                        self.emit_expr_as(&value_expr, &cap.ty);
+                    }
                 }
             }
             let methodref = self.pool.methodref(&target_owner, "<init>", &descriptor);
-            for _ in 0..=arg_types.len() {
+            let pop_args = descriptor_param_count(&descriptor);
+            for _ in 0..=pop_args {
                 self.pop_stack();
             }
             self.emit_u2(0xb7, methodref);
@@ -2304,23 +2691,21 @@ impl<'a> MethodGen<'a> {
                 let mut super_arg_types: Vec<JType> = Vec::new();
                 if let Some(super_outer) = super_outer_ty {
                     super_arg_types.push(JType::Object(super_outer.clone()));
-                    let current_outer = self
-                        .program
-                        .class_by_internal(&self.class.internal_name)
-                        .filter(|class| class.outer_field.is_some())
-                        .and_then(|class| class.outer.clone());
-                    if let Some(current_outer) = current_outer {
-                        self.emit_load(&JType::Object(current_outer), 1);
-                    } else if let Some(outer) = &self.class.outer {
-                        let _ = self.emit_enclosing_instance(outer);
+                    if !self.emit_enclosing_instance(&super_outer) {
+                        self.emit_op(0x2a);
+                        self.push_stack(self.current_this_vtype());
                     }
                 }
                 self.emit_arguments(&[], None);
                 if !super_caps.is_empty() {
                     for cap in &super_caps {
                         super_arg_types.push(cap.ty.clone());
-                        let value_expr = Expr::Name(cap.source.clone(), body.line);
-                        self.emit_expr_as(&value_expr, &cap.ty);
+                        if let Some((slot, ty)) = self.constructor_capture_param_slot(&cap.origin) {
+                            self.emit_load(&ty, slot);
+                        } else {
+                            let value_expr = Expr::Name(cap.source.clone(), body.line);
+                            self.emit_expr_as(&value_expr, &cap.ty);
+                        }
                     }
                 }
                 let descriptor = self
@@ -2352,9 +2737,11 @@ impl<'a> MethodGen<'a> {
         // constructor parameter scope.
         let previous_floor = self.local_visibility_floor;
         self.local_visibility_floor = self.locals.len();
+        self.in_instance_init = true;
         for item in &self.class.instance_init {
             self.emit_init_item(item, false);
         }
+        self.in_instance_init = false;
         self.local_visibility_floor = previous_floor;
         self.emit_constructor_body(&statements, body.closing_line);
     }
@@ -2439,16 +2826,31 @@ impl<'a> MethodGen<'a> {
                     || make_ctor_descriptor(&arg_types),
                     |info| info.descriptor.clone(),
                 );
-                let user_params = ctor.as_ref().map(|info| {
-                    if info.params.len() >= 2 {
-                        &info.params[2..]
-                    } else {
-                        &info.params[..]
-                    }
-                });
-                self.emit_arguments(&constant.args, user_params);
+                let enum_caps = self
+                    .program
+                    .class_by_internal(&class_name)
+                    .map_or(0, |class| class.captured_vars.len());
+                let user_params: Vec<JType> = ctor
+                    .as_ref()
+                    .map(|info| {
+                        let start = 2.min(info.params.len());
+                        let end = info.params.len().saturating_sub(enum_caps);
+                        info.params[start.min(end)..end].to_vec()
+                    })
+                    .unwrap_or_default();
+                let pack_varargs =
+                    self.should_pack_varargs(ctor.as_ref(), &constant.args, &user_params);
+                self.emit_invocation_args(
+                    &constant.args,
+                    Some(&user_params),
+                    pack_varargs,
+                    ctor.as_ref().is_some_and(|info| info.varargs_generic),
+                    &[],
+                    None,
+                );
                 let methodref = self.pool.methodref(&class_name, "<init>", &descriptor);
-                for _ in 0..=arg_types.len() {
+                let pop_args = descriptor_param_count(&descriptor);
+                for _ in 0..=pop_args {
                     self.pop_stack();
                 }
                 self.emit_u2(0xb7, methodref);
@@ -2500,6 +2902,7 @@ impl<'a> MethodGen<'a> {
     }
 
     fn emit_init_item(&mut self, item: &InitItem, is_static: bool) {
+        self.call_generic_cache.borrow_mut().clear();
         match item {
             InitItem::Field {
                 name,
@@ -2512,7 +2915,23 @@ impl<'a> MethodGen<'a> {
                     self.emit_op(0x2a);
                     self.push_stack(self.current_this_vtype());
                 }
+                let receiver_gtype = if is_static {
+                    GType::object(&self.class.internal_name)
+                } else {
+                    self.self_gtype()
+                };
+                let field_gtype = self.field_gtype_from(
+                    &self.class.internal_name,
+                    name,
+                    ty,
+                    Some(&receiver_gtype),
+                );
+                let saved_expected = self.expected_gtype.clone();
+                if matches!(expr, Expr::Call { .. }) {
+                    self.expected_gtype = Some(field_gtype);
+                }
                 self.emit_expr_as(expr, ty);
+                self.expected_gtype = saved_expected;
                 let fieldref =
                     self.pool
                         .fieldref(&self.class.internal_name, name, &ty.descriptor());
@@ -2563,14 +2982,45 @@ impl<'a> MethodGen<'a> {
             self.code[fixup.position] = bytes[0];
             self.code[fixup.position + 1] = bytes[1];
         }
+        let chain_gotos: Vec<u32> = self
+            .fixups
+            .iter()
+            .filter(|fixup| {
+                if fixup.no_chain || self.code.get(fixup.branch_pc as usize).copied() != Some(0xa7)
+                {
+                    return false;
+                }
+                if fixup.break_goto || fixup.switch_break || fixup.chain_follow {
+                    return true;
+                }
+                self.fixups.iter().any(|other| {
+                    other.no_chain
+                        && self.code.get(other.branch_pc as usize).copied() == Some(0xa7)
+                        && other.branch_pc + 3 == fixup.branch_pc
+                })
+            })
+            .map(|fixup| fixup.branch_pc)
+            .collect();
+        let resolve_target = |mut target: u32| -> u32 {
+            loop {
+                if !chain_gotos.contains(&target) {
+                    break;
+                }
+                let next = resolve_goto_target(target, &self.code, code_len);
+                if next == target {
+                    break;
+                }
+                target = next;
+            }
+            target
+        };
         let fixup_targets: Vec<u32> = self
             .fixups
             .iter()
             .map(|fixup| {
                 let target = self.labels[fixup.label].offset.unwrap_or(code_len);
-                if !fixup.no_chain && self.code.get(fixup.branch_pc as usize).copied() == Some(0xa7)
-                {
-                    resolve_goto_target(target, &self.code, code_len)
+                if !fixup.no_chain {
+                    resolve_target(target)
                 } else {
                     target
                 }
@@ -2588,6 +3038,7 @@ impl<'a> MethodGen<'a> {
             for (index, fixup) in self.fixups.iter().enumerate() {
                 if self.code.get(fixup.branch_pc as usize).copied() != Some(0xa7)
                     || removals.contains(&fixup.branch_pc)
+                    || fixup.switch_break
                 {
                     continue;
                 }
@@ -2618,6 +3069,61 @@ impl<'a> MethodGen<'a> {
             if !changed {
                 break;
             }
+        }
+        // Remove gotos that became unreachable after branch retargeting:
+        // a goto immediately following another goto with no remaining
+        // reference to its position is dead code.
+        loop {
+            let mut targets: Vec<u32> = Vec::new();
+            for (index, fixup) in self.fixups.iter().enumerate() {
+                if self.code.get(fixup.branch_pc as usize).copied() == Some(0xa7)
+                    && fixup.branch_pc == fixup_targets[index]
+                {
+                    continue;
+                }
+                targets.push(fixup_targets[index]);
+            }
+            for fixup in &self.switch_fixups {
+                if let Some(offset) = self.labels[fixup.label].offset {
+                    targets.push(offset);
+                }
+            }
+            for handler in &self.pending_handlers {
+                if let Some(offset) = self.labels[handler.handler].offset {
+                    targets.push(offset);
+                }
+            }
+            let mut dead: Vec<u32> = Vec::new();
+            for (index, fixup) in self.fixups.iter().enumerate() {
+                if self.code.get(fixup.branch_pc as usize).copied() != Some(0xa7)
+                    || removals.contains(&fixup.branch_pc)
+                {
+                    continue;
+                }
+                let pc = fixup.branch_pc;
+                if targets.contains(&pc) {
+                    continue;
+                }
+                let prev_is_goto = self.fixups.iter().enumerate().any(|(other_index, other)| {
+                    other_index != index
+                        && self.code.get(other.branch_pc as usize).copied() == Some(0xa7)
+                        && other.branch_pc + 3 == pc
+                        && !removals.contains(&other.branch_pc)
+                });
+                if prev_is_goto {
+                    dead.push(pc);
+                }
+            }
+            if dead.is_empty() {
+                break;
+            }
+            dead.sort_unstable();
+            dead.dedup();
+            // Extend fixup_targets remapping for newly removed dead gotos by
+            // applying immediately alongside existing removals.
+            removals.extend(dead);
+            removals.sort_unstable();
+            removals.dedup();
         }
         if !removals.is_empty() {
             let remap = |pc: u32, removals: &[u32]| -> u32 {
@@ -2698,6 +3204,24 @@ impl<'a> MethodGen<'a> {
                 let offset = target - fixup.switch_pc as i32;
                 let bytes = offset.to_be_bytes();
                 self.code[fixup.position..fixup.position + 4].copy_from_slice(&bytes);
+            }
+        }
+        if !removals.is_empty() {
+            let remap_uninit = |pc: u16| -> u16 {
+                let removed_before = removals.iter().filter(|&&r| r < u32::from(pc)).count() as u16;
+                pc.saturating_sub(removed_before * 3)
+            };
+            for label in &mut self.labels {
+                for stack in [label.frame_stack.as_mut(), label.expected_stack.as_mut()]
+                    .into_iter()
+                    .flatten()
+                {
+                    for ty in stack {
+                        if let VType::Uninitialized(pc) = ty {
+                            *pc = remap_uninit(*pc);
+                        }
+                    }
+                }
             }
         }
         let code_len = self.code.len() as u32;
@@ -3019,18 +3543,21 @@ impl<'a> MethodGen<'a> {
         None
     }
 
+    fn closest_capture(&self, name: &str) -> Option<&crate::model::CaptureVar> {
+        self.class
+            .captured_vars
+            .iter()
+            .filter(|cap| cap.source == name)
+            .min_by_key(|cap| cap.distance)
+    }
+
     fn lookup_field_in_current(&self, name: &str) -> Option<FieldInfo> {
         if let Some(field) =
             resolve_field_in_hierarchy(self.program, &self.class.internal_name, name)
         {
             return Some(field);
         }
-        if let Some(cap) = self
-            .class
-            .captured_vars
-            .iter()
-            .find(|cap| cap.source == name)
-        {
+        if let Some(cap) = self.closest_capture(name) {
             return Some(FieldInfo {
                 owner: self.class.internal_name.clone(),
                 name: cap.field.clone(),
@@ -3084,12 +3611,7 @@ impl<'a> MethodGen<'a> {
         {
             return Some((field, Vec::new()));
         }
-        if let Some(cap) = self
-            .class
-            .captured_vars
-            .iter()
-            .find(|cap| cap.source == name)
-        {
+        if let Some(cap) = self.closest_capture(name) {
             return Some((
                 FieldInfo {
                     owner: self.class.internal_name.clone(),
@@ -3146,6 +3668,27 @@ impl<'a> MethodGen<'a> {
         }
     }
 
+    fn constructor_capture_param_slot(&self, origin: &str) -> Option<(u16, JType)> {
+        let caps = &self.class.captured_vars;
+        let index = caps.iter().position(|cap| cap.origin == origin)?;
+        let base_index = self.method.params.len().saturating_sub(caps.len());
+        let mut slot = if self.method.flags & ACC_STATIC != 0 {
+            0
+        } else {
+            1
+        };
+        for param in &self.method.params[..base_index] {
+            slot += param.ty.slots();
+        }
+        for (position, cap) in caps.iter().enumerate() {
+            if position == index {
+                return Some((slot, cap.ty.clone()));
+            }
+            slot += cap.ty.slots();
+        }
+        None
+    }
+
     fn emit_outer_prologue(&mut self, line: u32) {
         let Some(outer) = self.class.outer.clone() else {
             return;
@@ -3192,7 +3735,7 @@ impl<'a> MethodGen<'a> {
         let mut current = self.class.internal_name.clone();
         let mut start = 0usize;
         if self.method.is_constructor
-            && !self.class.needs_outer_field
+            && !self.in_instance_init
             && let Some(first) = chain.first()
         {
             let ty = JType::Object(first.clone());
@@ -3318,7 +3861,22 @@ impl<'a> MethodGen<'a> {
         }
         let receiver_ty = self.expr_type(receiver);
         match receiver_ty {
-            JType::Object(class) => resolve_field_in_hierarchy(self.program, &class, name),
+            JType::Object(class) => {
+                if let Some(field) = resolve_field_in_hierarchy(self.program, &class, name) {
+                    return Some(field);
+                }
+                let receiver_gtype = self.expr_gtype(receiver);
+                for candidate in self.gtype_candidates(&receiver_gtype) {
+                    if let JType::Object(candidate_name) = candidate {
+                        if let Some(field) =
+                            resolve_field_in_hierarchy(self.program, &candidate_name, name)
+                        {
+                            return Some(field);
+                        }
+                    }
+                }
+                None
+            }
             _ => None,
         }
     }
@@ -3337,6 +3895,9 @@ impl<'a> MethodGen<'a> {
         match callee {
             Expr::Name(..) => info.owner.clone(),
             Expr::Field { receiver, .. } => {
+                if matches!(receiver.as_ref(), Expr::Ternary { .. }) {
+                    return info.owner.clone();
+                }
                 if let Some(class) = self.receiver_class_name(receiver) {
                     class
                 } else {
@@ -3346,8 +3907,27 @@ impl<'a> MethodGen<'a> {
                                 self.program.class_by_internal(&class).is_some_and(|entry| {
                                     entry.flags & crate::model::ACC_INTERFACE != 0
                                 }) || crate::jdk_lookup::is_interface(&class);
-                            if info.owner == "java/lang/Object" && !is_interface {
+                            let capture_receiver = matches!(
+                                self.expr_gtype(receiver),
+                                GType::Wildcard { .. } | GType::TypeVar(_)
+                            );
+                            let owner_is_applicable = info.owner == class
+                                || self.program.is_assignable(
+                                    &JType::Object(class.clone()),
+                                    &JType::Object(info.owner.clone()),
+                                );
+                            if info.owner == "java/lang/Object"
+                                && (!is_interface || capture_receiver)
+                            {
                                 "java/lang/Object".into()
+                            } else if !owner_is_applicable
+                                && matches!(
+                                    self.program.class_by_internal(&info.owner),
+                                    Some(owner_class)
+                                        if owner_class.flags & crate::model::ACC_INTERFACE != 0
+                                )
+                            {
+                                info.owner.clone()
                             } else {
                                 class
                             }
@@ -3359,6 +3939,822 @@ impl<'a> MethodGen<'a> {
             Expr::This(_) => self.class.internal_name.clone(),
             Expr::Super(_) => self.class.super_name.clone(),
             _ => info.owner.clone(),
+        }
+    }
+
+    fn class_generic_info(&self, name: &str) -> Option<ClassGeneric> {
+        if let Some(class) = self.program.class_by_internal(name) {
+            return class.signature.as_deref().map(parse_class_signature);
+        }
+        crate::jdk_generic::class_signature(name).map(parse_class_signature)
+    }
+
+    fn method_generic_info(
+        &self,
+        owner: &str,
+        name: &str,
+        descriptor: &str,
+    ) -> Option<MethodGeneric> {
+        if let Some(class) = self.program.class_by_internal(owner) {
+            return class
+                .methods
+                .iter()
+                .find(|method| method.name == name && method.descriptor == descriptor)
+                .and_then(|method| method.signature.as_deref())
+                .map(parse_method_signature);
+        }
+        crate::jdk_generic::method_signature(owner, name, descriptor).map(parse_method_signature)
+    }
+
+    fn self_gtype(&self) -> GType {
+        let args = self
+            .class_generic_info(&self.class.internal_name)
+            .map(|info| {
+                info.type_params
+                    .iter()
+                    .map(|(name, _)| GType::TypeVar(name.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        GType::object_with_args(&self.class.internal_name, args)
+    }
+
+    fn super_gtype(&self) -> GType {
+        if let Some(info) = self.class_generic_info(&self.class.internal_name) {
+            let map: BTreeMap<String, GType> = info
+                .type_params
+                .iter()
+                .map(|(name, _)| (name.clone(), GType::TypeVar(name.clone())))
+                .collect();
+            return info.super_ty.substitute(&map);
+        }
+        GType::object(&self.class.super_name)
+    }
+
+    fn gtype_as_super_args(&self, gty: &GType, target: &str) -> Option<Vec<GType>> {
+        match gty {
+            GType::Intersection(bounds) => {
+                for bound in bounds {
+                    if let Some(args) = self.gtype_as_super_args(bound, target) {
+                        return Some(args);
+                    }
+                }
+                return None;
+            }
+            GType::Wildcard { upper, .. } => {
+                return self.gtype_as_super_args(upper, target);
+            }
+            GType::TypeVar(name) => {
+                if let Some(bound) = self.type_bounds.get(name) {
+                    return self.gtype_as_super_args(bound, target);
+                }
+                return None;
+            }
+            _ => {}
+        }
+        let GType::Object { name, args } = gty else {
+            return None;
+        };
+        if name == target {
+            return Some(args.clone());
+        }
+        let info = self.class_generic_info(name)?;
+        let map: BTreeMap<String, GType> = info
+            .type_params
+            .iter()
+            .map(|(param, _)| param.clone())
+            .zip(args.iter().cloned())
+            .collect();
+        let mut supers = Vec::new();
+        supers.push(info.super_ty.clone());
+        supers.extend(info.interfaces.iter().cloned());
+        for sup in supers {
+            let substituted = sup.substitute(&map);
+            if let GType::Object {
+                name: sup_name,
+                args: sup_args,
+            } = &substituted
+            {
+                if sup_name == target {
+                    return Some(sup_args.clone());
+                }
+                if let Some(found) = self.gtype_as_super_args(&substituted, target) {
+                    return Some(found);
+                }
+            }
+        }
+        None
+    }
+
+    fn gtype_candidates(&self, gty: &GType) -> Vec<JType> {
+        match gty {
+            GType::Intersection(bounds) => {
+                let mut out = Vec::new();
+                for bound in bounds {
+                    for candidate in self.gtype_candidates(bound) {
+                        if !out.contains(&candidate) {
+                            out.push(candidate);
+                        }
+                    }
+                }
+                out
+            }
+            GType::Wildcard { upper, .. } => self.gtype_candidates(upper),
+            GType::TypeVar(name) => {
+                if let Some(bound) = self.type_bounds.get(name) {
+                    self.gtype_candidates(bound)
+                } else {
+                    alloc::vec![JType::Object("java/lang/Object".into())]
+                }
+            }
+            GType::Object { name, .. } => alloc::vec![JType::Object(name.clone())],
+            GType::Array(_) => alloc::vec![gty.erase(&self.type_bounds)],
+            GType::Primitive(ty) => alloc::vec![ty.clone()],
+            _ => Vec::new(),
+        }
+    }
+
+    fn unwrap_bound_gtype(&self, gty: &GType) -> GType {
+        match gty {
+            GType::Wildcard { upper, .. } => self.unwrap_bound_gtype(upper),
+            other => other.clone(),
+        }
+    }
+
+    fn intersect_gtypes(&self, left: &GType, right: &GType) -> GType {
+        let left_bound = self.unwrap_bound_gtype(left);
+        let right_bound = self.unwrap_bound_gtype(right);
+        let left_ty = left_bound.erase(&self.type_bounds);
+        let right_ty = right_bound.erase(&self.type_bounds);
+        if left_ty == right_ty {
+            return left_bound;
+        }
+        if self.program.is_assignable(&left_ty, &right_ty) {
+            return left_bound;
+        }
+        if self.program.is_assignable(&right_ty, &left_ty) {
+            return right_bound;
+        }
+        let mut bounds = Vec::new();
+        let mut add = |bound: GType| {
+            let erased = bound.erase(&self.type_bounds);
+            if !bounds
+                .iter()
+                .any(|existing: &GType| existing.erase(&self.type_bounds) == erased)
+            {
+                bounds.push(bound);
+            }
+        };
+        match left_bound {
+            GType::Intersection(items) => {
+                for item in items {
+                    add(item);
+                }
+            }
+            other => add(other),
+        }
+        match right_bound {
+            GType::Intersection(items) => {
+                for item in items {
+                    add(item);
+                }
+            }
+            other => add(other),
+        }
+        GType::Intersection(bounds)
+    }
+
+    fn capture_type_argument(&self, actual: &GType, formal_bound: &GType) -> GType {
+        match actual {
+            GType::Wildcard { upper, lower } => {
+                let unbounded = matches!(
+                    upper.as_ref(),
+                    GType::Object { name, args }
+                        if name == "java/lang/Object" && args.is_empty()
+                );
+                let formal = self.unwrap_bound_gtype(formal_bound);
+                let new_upper = if unbounded {
+                    formal
+                } else {
+                    self.intersect_gtypes(&formal, upper)
+                };
+                GType::Wildcard {
+                    upper: Box::new(new_upper),
+                    lower: lower.clone(),
+                }
+            }
+            other => other.clone(),
+        }
+    }
+
+    fn bind_class_type_args(
+        &self,
+        owner_info: &ClassGeneric,
+        actual_args: &[GType],
+    ) -> BTreeMap<String, GType> {
+        let mut bindings: BTreeMap<String, GType> = BTreeMap::new();
+        for (index, (name, formal_bound)) in owner_info.type_params.iter().enumerate() {
+            let formal = formal_bound.substitute(&bindings);
+            let binding = match actual_args.get(index) {
+                Some(actual) => self.capture_type_argument(actual, &formal),
+                None => GType::TypeVar(name.clone()),
+            };
+            bindings.insert(name.clone(), binding);
+        }
+        bindings
+    }
+
+    fn class_bounds_map(&self, name: &str) -> BTreeMap<String, GType> {
+        self.class_generic_info(name)
+            .map(|info| info.bounds)
+            .unwrap_or_default()
+    }
+
+    fn field_gtype_from(
+        &self,
+        owner: &str,
+        name: &str,
+        fallback: &JType,
+        receiver_gtype: Option<&GType>,
+    ) -> GType {
+        let raw = if let Some(class) = self.program.class_by_internal(owner) {
+            class
+                .fields
+                .iter()
+                .find(|field| field.name == name)
+                .and_then(|field| field.signature.as_deref())
+                .map(parse_field_signature)
+        } else {
+            None
+        };
+        let raw = raw.or_else(|| {
+            crate::jdk_generic::field_signature(owner, name, &fallback.descriptor())
+                .map(parse_field_signature)
+        });
+        let raw = raw.unwrap_or_else(|| GType::from_jtype(fallback));
+        if let Some(receiver) = receiver_gtype {
+            if let Some(owner_args) = self.gtype_as_super_args(receiver, owner) {
+                let map = self
+                    .class_generic_info(owner)
+                    .map(|info| self.bind_class_type_args(&info, &owner_args))
+                    .unwrap_or_default();
+                return raw.substitute(&map);
+            }
+        }
+        raw
+    }
+
+    fn semantic_field_type(&self, receiver: Option<&Expr>, field: &FieldInfo) -> JType {
+        let receiver_gtype = if let Some(receiver) = receiver {
+            if let Some(class) = self.receiver_class_name(receiver) {
+                GType::object(&class)
+            } else {
+                self.expr_gtype(receiver)
+            }
+        } else {
+            self.self_gtype()
+        };
+        self.field_gtype_from(&field.owner, &field.name, &field.ty, Some(&receiver_gtype))
+            .erase(&self.type_bounds)
+    }
+
+    fn emit_expr_typed(&mut self, expr: &Expr) -> JType {
+        let actual = self.emit_expr(expr);
+        let semantic = self.expr_type(expr);
+        if actual != semantic {
+            self.convert_stack_line(&actual, &semantic, Some(expr.line()));
+        }
+        semantic
+    }
+
+    fn emit_field_read_semantic(
+        &mut self,
+        is_static: bool,
+        index: u16,
+        field: &FieldInfo,
+        semantic: &JType,
+    ) {
+        self.emit_u2(if is_static { 0xb2 } else { 0xb4 }, index);
+        self.push_stack(VType::from_jtype(&field.ty));
+        if semantic != &field.ty {
+            self.convert_stack_line(&field.ty, semantic, None);
+        }
+    }
+
+    fn call_receiver_gtype(&self, callee: &Expr, info: &MethodInfo) -> Option<GType> {
+        match callee {
+            Expr::This(_) => Some(self.self_gtype()),
+            Expr::Super(_) => Some(self.super_gtype()),
+            Expr::QualifiedThis(name, _) => {
+                let internal = self.class_internal_for_name(name)?;
+                if internal == self.class.internal_name {
+                    Some(self.self_gtype())
+                } else {
+                    Some(GType::object(&internal))
+                }
+            }
+            Expr::QualifiedSuper(name, _) => {
+                let internal = self.class_internal_for_name(name)?;
+                Some(GType::object(&internal))
+            }
+            Expr::Name(..) => {
+                if info.flags & ACC_STATIC != 0 {
+                    Some(GType::object(&info.owner))
+                } else {
+                    Some(self.self_gtype())
+                }
+            }
+            Expr::Field { receiver, .. } => {
+                if let Some(class) = self.receiver_class_name(receiver) {
+                    Some(GType::object(&class))
+                } else {
+                    Some(self.expr_gtype(receiver))
+                }
+            }
+            _ => None,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn unify_gtype(
+        &self,
+        pattern: &GType,
+        actual: &GType,
+        method_params: &[String],
+        bindings: &mut BTreeMap<String, GType>,
+        bounds: &BTreeMap<String, GType>,
+        target_mode: bool,
+        glb_mode: bool,
+    ) {
+        match pattern {
+            GType::TypeVar(name) if method_params.iter().any(|param| param == name) => {
+                if target_mode && bindings.contains_key(name) {
+                    return;
+                }
+                let value = box_gtype(actual);
+                if let Some(existing) = bindings.get(name).cloned() {
+                    if matches!(existing, GType::TypeVar(_)) && !matches!(value, GType::TypeVar(_))
+                    {
+                        bindings.insert(name.clone(), value);
+                        return;
+                    }
+                    if matches!(value, GType::TypeVar(_)) {
+                        return;
+                    }
+                    let left = existing.erase(bounds);
+                    let right = value.erase(bounds);
+                    let chosen = if glb_mode {
+                        if self.program.is_assignable(&left, &right) {
+                            left
+                        } else if self.program.is_assignable(&right, &left) {
+                            right
+                        } else {
+                            left
+                        }
+                    } else {
+                        let candidates = self.common_supertype_candidates(&[left, right]);
+                        if candidates.len() == 1 {
+                            candidates[0].clone()
+                        } else {
+                            let types: Vec<GType> =
+                                candidates.iter().map(GType::from_jtype).collect();
+                            bindings.insert(name.clone(), GType::Intersection(types));
+                            return;
+                        }
+                    };
+                    bindings.insert(name.clone(), GType::from_jtype(&chosen));
+                } else {
+                    bindings.insert(name.clone(), value);
+                }
+            }
+            GType::Intersection(patterns) => {
+                for pattern in patterns {
+                    self.unify_gtype(
+                        pattern,
+                        actual,
+                        method_params,
+                        bindings,
+                        bounds,
+                        target_mode,
+                        glb_mode,
+                    );
+                }
+            }
+            GType::Wildcard { upper, lower } => match actual {
+                GType::Wildcard {
+                    upper: actual_upper,
+                    lower: actual_lower,
+                } => {
+                    self.unify_gtype(
+                        upper,
+                        actual_upper,
+                        method_params,
+                        bindings,
+                        bounds,
+                        target_mode,
+                        glb_mode,
+                    );
+                    if let (Some(lower), Some(actual_lower)) = (lower, actual_lower) {
+                        self.unify_gtype(
+                            lower,
+                            actual_lower,
+                            method_params,
+                            bindings,
+                            bounds,
+                            target_mode,
+                            true,
+                        );
+                    }
+                }
+                _ => {
+                    self.unify_gtype(
+                        upper,
+                        actual,
+                        method_params,
+                        bindings,
+                        bounds,
+                        target_mode,
+                        glb_mode,
+                    );
+                }
+            },
+            GType::Object { name, args } => match actual {
+                GType::Object {
+                    name: actual_name,
+                    args: actual_args,
+                } => {
+                    if name == actual_name && args.len() == actual_args.len() {
+                        for (left, right) in args.iter().zip(actual_args) {
+                            self.unify_gtype(
+                                left,
+                                right,
+                                method_params,
+                                bindings,
+                                bounds,
+                                target_mode,
+                                glb_mode,
+                            );
+                        }
+                    } else if !args.is_empty()
+                        && name != actual_name
+                        && self.program.is_assignable(
+                            &JType::Object(actual_name.clone()),
+                            &JType::Object(name.clone()),
+                        )
+                    {
+                        if let Some(super_args) = self.gtype_as_super_args(actual, name) {
+                            if super_args.len() == args.len() {
+                                for (left, right) in args.iter().zip(&super_args) {
+                                    self.unify_gtype(
+                                        left,
+                                        right,
+                                        method_params,
+                                        bindings,
+                                        bounds,
+                                        target_mode,
+                                        glb_mode,
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+                GType::Wildcard { upper, .. } => {
+                    self.unify_gtype(
+                        pattern,
+                        upper,
+                        method_params,
+                        bindings,
+                        bounds,
+                        target_mode,
+                        glb_mode,
+                    );
+                }
+                GType::Intersection(actual_bounds) => {
+                    for bound in actual_bounds {
+                        self.unify_gtype(
+                            pattern,
+                            bound,
+                            method_params,
+                            bindings,
+                            bounds,
+                            target_mode,
+                            glb_mode,
+                        );
+                    }
+                }
+                _ => {}
+            },
+            GType::Array(element) => {
+                if let GType::Array(actual_element) = actual {
+                    self.unify_gtype(
+                        element,
+                        actual_element,
+                        method_params,
+                        bindings,
+                        bounds,
+                        target_mode,
+                        glb_mode,
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn compute_call_generic_cached(
+        &self,
+        callee: &Expr,
+        args: &[Expr],
+        info: &MethodInfo,
+        expected: Option<&GType>,
+    ) -> CallGenericInfo {
+        if expected.is_none() {
+            let key = (
+                callee as *const Expr as usize,
+                args.as_ptr() as usize,
+                args.len(),
+            );
+            if let Some(cached) = self.call_generic_cache.borrow().get(&key) {
+                return cached.clone();
+            }
+            let computed = self.compute_call_generic(callee, args, info, None);
+            self.call_generic_cache
+                .borrow_mut()
+                .insert(key, computed.clone());
+            return computed;
+        }
+        self.compute_call_generic(callee, args, info, expected)
+    }
+
+    fn compute_call_generic(
+        &self,
+        callee: &Expr,
+        args: &[Expr],
+        info: &MethodInfo,
+        expected: Option<&GType>,
+    ) -> CallGenericInfo {
+        let mut bounds = self.type_bounds.clone();
+        let owner_bounds = self.class_bounds_map(&info.owner);
+        for (name, bound) in &owner_bounds {
+            bounds.insert(name.clone(), bound.clone());
+        }
+        let receiver_gtype = self.call_receiver_gtype(callee, info);
+        let owner_bindings: BTreeMap<String, GType> = match (
+            receiver_gtype.as_ref(),
+            self.class_generic_info(&info.owner),
+        ) {
+            (Some(receiver), Some(owner_info)) => {
+                let actual = self
+                    .gtype_as_super_args(receiver, &info.owner)
+                    .unwrap_or_default();
+                self.bind_class_type_args(&owner_info, &actual)
+            }
+            _ => BTreeMap::new(),
+        };
+        let method_generic = self.method_generic_info(&info.owner, &info.name, &info.descriptor);
+        let Some(method_generic) = method_generic else {
+            return CallGenericInfo {
+                return_gtype: GType::from_jtype(&info.return_ty),
+                param_gtypes: info.params.iter().map(GType::from_jtype).collect(),
+                bounds,
+                return_erased: info.return_ty.clone(),
+            };
+        };
+        for (name, bound) in &method_generic.bounds {
+            bounds.insert(name.clone(), bound.substitute(&owner_bindings));
+        }
+        let params_pattern: Vec<GType> = method_generic
+            .params
+            .iter()
+            .map(|param| param.substitute(&owner_bindings))
+            .collect();
+        let ret_pattern = method_generic.ret.substitute(&owner_bindings);
+        let method_params: Vec<String> = method_generic
+            .type_params
+            .iter()
+            .map(|(name, _)| name.clone())
+            .collect();
+        let mut bindings: BTreeMap<String, GType> = BTreeMap::new();
+        let arg_gtypes: Vec<GType> = args.iter().map(|arg| self.expr_gtype(arg)).collect();
+        let pack_varargs = self.should_pack_varargs(Some(info), args, &info.params);
+        let is_varargs = info.flags & crate::model::ACC_VARARGS != 0
+            && matches!(params_pattern.last(), Some(GType::Array(_)));
+        if is_varargs && pack_varargs {
+            let fixed = params_pattern.len().saturating_sub(1);
+            for index in 0..fixed.min(arg_gtypes.len()) {
+                self.unify_gtype(
+                    &params_pattern[index],
+                    &arg_gtypes[index],
+                    &method_params,
+                    &mut bindings,
+                    &bounds,
+                    false,
+                    false,
+                );
+            }
+            if let Some(GType::Array(element_pattern)) = params_pattern.last() {
+                for actual in arg_gtypes.iter().skip(fixed) {
+                    self.unify_gtype(
+                        element_pattern,
+                        actual,
+                        &method_params,
+                        &mut bindings,
+                        &bounds,
+                        false,
+                        false,
+                    );
+                }
+            }
+        } else {
+            for index in 0..params_pattern.len().min(arg_gtypes.len()) {
+                self.unify_gtype(
+                    &params_pattern[index],
+                    &arg_gtypes[index],
+                    &method_params,
+                    &mut bindings,
+                    &bounds,
+                    false,
+                    false,
+                );
+            }
+        }
+        if let Some(expected) = expected {
+            self.unify_gtype(
+                &ret_pattern,
+                expected,
+                &method_params,
+                &mut bindings,
+                &bounds,
+                true,
+                false,
+            );
+        }
+        for (name, _) in &method_generic.type_params {
+            if !bindings.contains_key(name) {
+                bindings.insert(name.clone(), GType::TypeVar(name.clone()));
+            }
+        }
+        let mut combined = owner_bindings;
+        combined.extend(bindings);
+        let return_gtype = method_generic.ret.substitute(&combined);
+        let param_gtypes: Vec<GType> = method_generic
+            .params
+            .iter()
+            .map(|param| param.substitute(&combined))
+            .collect();
+        let param_gtypes = if param_gtypes.len() == info.params.len() {
+            param_gtypes
+        } else {
+            info.params.iter().map(GType::from_jtype).collect()
+        };
+        let return_erased = return_gtype.erase(&bounds);
+        CallGenericInfo {
+            return_gtype,
+            param_gtypes,
+            bounds,
+            return_erased,
+        }
+    }
+
+    fn expr_gtype(&self, expr: &Expr) -> GType {
+        match expr {
+            Expr::This(_) => self.self_gtype(),
+            Expr::Super(_) => self.super_gtype(),
+            Expr::QualifiedThis(name, _) => {
+                let internal = self
+                    .class_internal_for_name(name)
+                    .unwrap_or_else(|| self.class.internal_name.clone());
+                if internal == self.class.internal_name {
+                    self.self_gtype()
+                } else {
+                    GType::object(&internal)
+                }
+            }
+            Expr::QualifiedSuper(name, _) => GType::object(
+                &self
+                    .class_internal_for_name(name)
+                    .unwrap_or_else(|| self.class.super_name.clone()),
+            ),
+            Expr::Name(name, _) => {
+                if let Some(gty) = self.active_local_gtype(name) {
+                    return gty;
+                }
+                if let Some((ty, _)) = self.class.local_constants.get(name) {
+                    return GType::from_jtype(ty);
+                }
+                if let Some(field) = self.lookup_field_in_current(name) {
+                    let receiver = self.self_gtype();
+                    return self.field_gtype_from(&field.owner, name, &field.ty, Some(&receiver));
+                }
+                if let Some(class) = self.class_internal_for_name(name) {
+                    return GType::object(&class);
+                }
+                GType::object("java/lang/Object")
+            }
+            Expr::Field { receiver, name, .. } => {
+                if name == "length" && matches!(self.expr_type(receiver), JType::Array(_)) {
+                    return GType::Primitive(JType::Int);
+                }
+                if let Some(field) = self.resolve_field_expr(receiver, name) {
+                    let receiver_gtype = if let Some(class) = self.receiver_class_name(receiver) {
+                        GType::object(&class)
+                    } else {
+                        self.expr_gtype(receiver)
+                    };
+                    return self.field_gtype_from(
+                        &field.owner,
+                        name,
+                        &field.ty,
+                        Some(&receiver_gtype),
+                    );
+                }
+                GType::from_jtype(&self.expr_type(expr))
+            }
+            Expr::Call { callee, args, .. } => {
+                if args.is_empty()
+                    && let Expr::Field { receiver, name, .. } = callee.as_ref()
+                    && name == "getClass"
+                {
+                    let receiver_ty = self.expr_gtype(receiver).erase(&self.type_bounds);
+                    let upper = if receiver_ty == JType::Null || receiver_ty == JType::Void {
+                        GType::object("java/lang/Object")
+                    } else {
+                        GType::from_jtype(&receiver_ty)
+                    };
+                    return GType::object_with_args(
+                        "java/lang/Class",
+                        alloc::vec![GType::wildcard_extends(upper)],
+                    );
+                }
+                if let Some((info, _)) = self.resolve_call(callee, args) {
+                    self.compute_call_generic_cached(callee, args, &info, None)
+                        .return_gtype
+                } else {
+                    GType::object("java/lang/Object")
+                }
+            }
+            Expr::New {
+                type_sig,
+                type_name,
+                ..
+            } => {
+                if let Some(sig) = type_sig {
+                    let parsed = parse_type_signature(sig);
+                    if parsed.is_reference() {
+                        parsed
+                    } else {
+                        GType::object(type_name)
+                    }
+                } else {
+                    GType::object(type_name)
+                }
+            }
+            Expr::Cast { ty, .. } => GType::from_jtype(ty),
+            Expr::ArrayAccess { array, .. } => match self.expr_gtype(array) {
+                GType::Array(element) => *element,
+                _ => GType::object("java/lang/Object"),
+            },
+            Expr::NewArray { element, .. } => GType::Array(Box::new(GType::from_jtype(element))),
+            Expr::ArrayInit { .. } => GType::Array(Box::new(GType::object("java/lang/Object"))),
+            Expr::StringLit(..) => GType::object("java/lang/String"),
+            Expr::NullLit(_) => GType::Null,
+            Expr::BoolLit(..) => GType::Primitive(JType::Boolean),
+            Expr::IntLit(..) => GType::Primitive(JType::Int),
+            Expr::LongLit(..) => GType::Primitive(JType::Long),
+            Expr::FloatLit(..) => GType::Primitive(JType::Float),
+            Expr::DoubleLit(..) => GType::Primitive(JType::Double),
+            Expr::CharLit(..) => GType::Primitive(JType::Char),
+            Expr::Instanceof { .. } => GType::Primitive(JType::Boolean),
+            Expr::ClassLit { ty, .. } => {
+                let arg = if ty.is_reference() {
+                    GType::from_jtype(ty)
+                } else {
+                    GType::from_jtype(&box_if_primitive(ty))
+                };
+                GType::object_with_args("java/lang/Class", alloc::vec![arg])
+            }
+            Expr::Ternary {
+                then_expr,
+                else_expr,
+                ..
+            } => {
+                let left = self.expr_gtype(then_expr);
+                let right = self.expr_gtype(else_expr);
+                if left == right {
+                    left
+                } else {
+                    let left_erased = left.erase(&self.type_bounds);
+                    let right_erased = right.erase(&self.type_bounds);
+                    let candidates = self.common_supertype_candidates(&[left_erased, right_erased]);
+                    if candidates.len() == 1 {
+                        GType::from_jtype(&candidates[0])
+                    } else {
+                        GType::Intersection(candidates.iter().map(GType::from_jtype).collect())
+                    }
+                }
+            }
+            _ => GType::from_jtype(&self.expr_type(expr)),
         }
     }
 
@@ -3382,6 +4778,7 @@ impl<'a> MethodGen<'a> {
                 self.class_internal_for_name(name)
                     .unwrap_or_else(|| self.class.super_name.clone()),
             ),
+            Expr::SuperQualifier(..) => JType::Object(self.class.super_name.clone()),
             Expr::Name(name, _) => {
                 if let Some((_, ty)) = self.active_local(name) {
                     return ty;
@@ -3390,7 +4787,7 @@ impl<'a> MethodGen<'a> {
                     return ty.clone();
                 }
                 if let Some(field) = self.lookup_field_in_current(name) {
-                    return field.ty;
+                    return self.semantic_field_type(None, &field);
                 }
                 if let Some(class) = self.class_internal_for_name(name) {
                     return JType::Object(class);
@@ -3402,7 +4799,7 @@ impl<'a> MethodGen<'a> {
                     return JType::Int;
                 }
                 if let Some(field) = self.resolve_field_expr(receiver, name) {
-                    return field.ty;
+                    return self.semantic_field_type(Some(receiver), &field);
                 }
                 JType::Object("java/lang/Object".into())
             }
@@ -3452,6 +4849,16 @@ impl<'a> MethodGen<'a> {
             Expr::Binary { op, lhs, rhs, .. } => {
                 let left = self.expr_type(lhs);
                 let right = self.expr_type(rhs);
+                let left_num = if left.is_reference() {
+                    unboxed_type(&left).unwrap_or_else(|| left.clone())
+                } else {
+                    left.clone()
+                };
+                let right_num = if right.is_reference() {
+                    unboxed_type(&right).unwrap_or_else(|| right.clone())
+                } else {
+                    right.clone()
+                };
                 match op {
                     BinOp::Eq
                     | BinOp::Ne
@@ -3465,14 +4872,14 @@ impl<'a> MethodGen<'a> {
                         if is_string(&left) || is_string(&right) {
                             JType::Object("java/lang/String".into())
                         } else {
-                            numeric_promote(&left, &right)
+                            numeric_promote(&left_num, &right_num)
                         }
                     }
                     BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem => {
-                        numeric_promote(&left, &right)
+                        numeric_promote(&left_num, &right_num)
                     }
                     BinOp::Shl | BinOp::Shr | BinOp::Ushr => {
-                        if left == JType::Long {
+                        if left_num == JType::Long {
                             JType::Long
                         } else {
                             JType::Int
@@ -3482,7 +4889,7 @@ impl<'a> MethodGen<'a> {
                         if left == JType::Boolean && right == JType::Boolean {
                             JType::Boolean
                         } else {
-                            numeric_promote(&left, &right)
+                            numeric_promote(&left_num, &right_num)
                         }
                     }
                 }
@@ -3499,7 +4906,8 @@ impl<'a> MethodGen<'a> {
                     return JType::Void;
                 }
                 if let Some((info, _)) = self.resolve_call(callee, args) {
-                    info.return_ty
+                    self.compute_call_generic_cached(callee, args, &info, None)
+                        .return_erased
                 } else {
                     JType::Object("java/lang/Object".into())
                 }
@@ -3539,19 +4947,10 @@ impl<'a> MethodGen<'a> {
         if then_boxed == else_boxed {
             return then_boxed;
         }
-        if let (JType::Object(_), JType::Object(_)) = (&then_boxed, &else_boxed) {
-            if self.program.is_assignable(&then_boxed, &else_boxed) {
-                return else_boxed;
-            }
-            if self.program.is_assignable(&else_boxed, &then_boxed) {
-                return then_boxed;
-            }
-            let serializable = JType::Object("java/io/Serializable".into());
-            if self.program.is_assignable(&then_boxed, &serializable)
-                && self.program.is_assignable(&else_boxed, &serializable)
-            {
-                return serializable;
-            }
+        if matches!(&then_boxed, JType::Object(_) | JType::Array(_))
+            && matches!(&else_boxed, JType::Object(_) | JType::Array(_))
+        {
+            return self.common_supertype_of(&[then_boxed, else_boxed]);
         }
         JType::Object("java/lang/Object".into())
     }
@@ -3597,9 +4996,12 @@ impl<'a> MethodGen<'a> {
                     if outer_guard > 32 {
                         break;
                     }
-                    if let Some(mut info) =
-                        self.program.resolve_method(&outer_name, name, &arg_types)
-                    {
+                    if let Some(mut info) = self.program.resolve_method_for(
+                        &outer_name,
+                        name,
+                        &arg_types,
+                        Some(&self.class.internal_name),
+                    ) {
                         info.owner = outer_name.clone();
                         let kind = if info.flags & ACC_STATIC != 0 {
                             CallKind::Static
@@ -3619,7 +5021,12 @@ impl<'a> MethodGen<'a> {
                 }
                 owners.extend(self.class.static_wildcard_imports.iter().rev().cloned());
                 for owner in owners {
-                    if let Some(mut info) = self.program.resolve_method(&owner, name, &arg_types) {
+                    if let Some(mut info) = self.program.resolve_method_for(
+                        &owner,
+                        name,
+                        &arg_types,
+                        Some(&self.class.internal_name),
+                    ) {
                         info.flags |= ACC_STATIC;
                         info.owner = owner.clone();
                         return Some((info, CallKind::Static));
@@ -3656,7 +5063,12 @@ impl<'a> MethodGen<'a> {
                         .qualified_super_parts(target_name)
                         .map(|(_, lookup)| lookup)
                         .unwrap_or_else(|| self.class.super_name.clone());
-                    if let Some(info) = self.program.resolve_method(&class, name, &arg_types) {
+                    if let Some(info) = self.program.resolve_method_for(
+                        &class,
+                        name,
+                        &arg_types,
+                        Some(&self.class.internal_name),
+                    ) {
                         return Some((info, CallKind::Special));
                     }
                     if let Some(info) =
@@ -3670,7 +5082,12 @@ impl<'a> MethodGen<'a> {
                     if class == "java/lang/Math" {
                         return builtin_math(name, &arg_types).map(|info| (info, CallKind::Static));
                     }
-                    if let Some(info) = self.program.resolve_method(&class, name, &arg_types) {
+                    if let Some(info) = self.program.resolve_method_for(
+                        &class,
+                        name,
+                        &arg_types,
+                        Some(&self.class.internal_name),
+                    ) {
                         let kind = if info.flags & ACC_STATIC != 0 {
                             CallKind::Static
                         } else {
@@ -3686,10 +5103,12 @@ impl<'a> MethodGen<'a> {
                     return None;
                 }
                 if matches!(receiver.as_ref(), Expr::Super(_)) {
-                    if let Some(info) =
-                        self.program
-                            .resolve_method(&self.class.super_name, name, &arg_types)
-                    {
+                    if let Some(info) = self.program.resolve_method_for(
+                        &self.class.super_name,
+                        name,
+                        &arg_types,
+                        Some(&self.class.internal_name),
+                    ) {
                         return Some((info, CallKind::Special));
                     }
                     if let Some(info) = external_method_info(
@@ -3750,7 +5169,12 @@ impl<'a> MethodGen<'a> {
                                 ));
                             }
                         }
-                        if let Some(info) = self.program.resolve_method(&class, name, &arg_types) {
+                        if let Some(info) = self.program.resolve_method_for(
+                            &class,
+                            name,
+                            &arg_types,
+                            Some(&self.class.internal_name),
+                        ) {
                             let kind = if info.flags & ACC_STATIC != 0 {
                                 CallKind::Static
                             } else {
@@ -3767,6 +5191,42 @@ impl<'a> MethodGen<'a> {
                                 CallKind::Virtual
                             };
                             return Some((info, kind));
+                        }
+                        let receiver_gtype = self.expr_gtype(receiver);
+                        for candidate in self.gtype_candidates(&receiver_gtype) {
+                            let JType::Object(candidate_name) = candidate else {
+                                continue;
+                            };
+                            if candidate_name == class {
+                                continue;
+                            }
+                            if let Some(info) = self.program.resolve_method_for(
+                                &candidate_name,
+                                name,
+                                &arg_types,
+                                Some(&self.class.internal_name),
+                            ) {
+                                let kind = if info.flags & ACC_STATIC != 0 {
+                                    CallKind::Static
+                                } else {
+                                    CallKind::Virtual
+                                };
+                                return Some((info, kind));
+                            }
+                            if let Some(info) = external_method_info(
+                                self.program,
+                                &candidate_name,
+                                name,
+                                &arg_types,
+                                false,
+                            ) {
+                                let kind = if info.flags & ACC_STATIC != 0 {
+                                    CallKind::Static
+                                } else {
+                                    CallKind::Virtual
+                                };
+                                return Some((info, kind));
+                            }
                         }
                         builtin_any_object_method(name, &arg_types)
                             .map(|info| (info, CallKind::Virtual))
@@ -4346,6 +5806,11 @@ impl<'a> MethodGen<'a> {
                     } else {
                         field.owner.clone()
                     };
+                    let semantic_ty = if chain.is_empty() {
+                        self.semantic_field_type(None, &field)
+                    } else {
+                        self.semantic_field_type(Some(&Expr::This(0)), &field)
+                    };
                     if field.flags & ACC_STATIC != 0 {
                         let index = self
                             .pool
@@ -4366,7 +5831,14 @@ impl<'a> MethodGen<'a> {
                         self.emit_u2(0xb4, index);
                         self.push_stack(VType::from_jtype(&field.ty));
                     }
-                    field.ty
+                    if semantic_ty != field.ty && !self.raw_field_access {
+                        self.convert_stack_line(&field.ty, &semantic_ty, Some(expr.line()));
+                    }
+                    if self.raw_field_access {
+                        field.ty
+                    } else {
+                        semantic_ty
+                    }
                 } else if let Some((field, owner)) = self.lookup_static_import_field(name) {
                     let index = self
                         .pool
@@ -4419,35 +5891,44 @@ impl<'a> MethodGen<'a> {
                 }
                 JType::Object(target)
             }
-            Expr::Field { receiver, name, .. } => {
+            Expr::SuperQualifier(qualifier, _) => self.emit_expr(qualifier),
+            Expr::Field {
+                receiver,
+                name,
+                site_id,
+                ..
+            } => {
                 if let Expr::QualifiedSuper(target_name, _) = receiver.as_ref()
-                    && let Some((target_internal, lookup)) = self.qualified_super_parts(target_name)
+                    && let Some((_, lookup)) = self.qualified_super_parts(target_name)
                     && let Some(field) = resolve_field_in_hierarchy(self.program, &lookup, name)
                 {
-                    let key = (
-                        target_internal,
-                        field.owner.clone(),
-                        field.name.clone(),
-                        field.ty.descriptor(),
-                        1u8,
-                    );
-                    if let Some(accessor) =
-                        self.program.qualified_super_accessors.get(&key).cloned()
+                    if let Some(accessor) = self
+                        .program
+                        .qualified_super_accessors
+                        .get(site_id)
+                        .and_then(|list| list.first())
+                        .cloned()
                     {
-                        self.emit_expr(receiver);
+                        if accessor.has_receiver {
+                            self.emit_expr(receiver);
+                            self.pop_stack();
+                        } else {
+                            self.emit_expr(receiver);
+                            self.pop_stack();
+                            self.emit_op(0x57);
+                        }
                         let methodref = self.pool.methodref(
                             &accessor.acc_owner,
                             &accessor.name,
                             &accessor.descriptor,
                         );
-                        self.pop_stack();
                         self.emit_u2(0xb8, methodref);
                         self.push_stack(VType::from_jtype(&accessor.return_ty));
                         return field.ty;
                     }
                 }
                 if name == "length" && matches!(self.expr_type(receiver), JType::Array(_)) {
-                    self.emit_expr(receiver);
+                    self.emit_expr_typed(receiver);
                     self.pop_stack();
                     self.emit_op(0xbe);
                     self.push_stack(VType::Int);
@@ -4477,6 +5958,7 @@ impl<'a> MethodGen<'a> {
                     }
                     let descriptor = field.ty.descriptor();
                     let owner = self.field_site_owner(receiver, &field);
+                    let semantic_ty = self.semantic_field_type(Some(receiver), &field);
                     if field.flags & ACC_STATIC != 0 {
                         if self.receiver_class_name(receiver).is_none() {
                             self.emit_expr_void(receiver);
@@ -4485,20 +5967,29 @@ impl<'a> MethodGen<'a> {
                         self.emit_u2(0xb2, index);
                         self.push_stack(VType::from_jtype(&field.ty));
                     } else {
-                        self.emit_expr(receiver);
+                        self.emit_expr_typed(receiver);
                         let index = self.pool.fieldref(&owner, &field.name, &descriptor);
                         self.pop_stack();
                         self.emit_u2(0xb4, index);
                         self.push_stack(VType::from_jtype(&field.ty));
                     }
-                    field.ty
+                    if semantic_ty != field.ty && !self.raw_field_access {
+                        self.convert_stack_line(&field.ty, &semantic_ty, Some(expr.line()));
+                    }
+                    if self.raw_field_access {
+                        field.ty
+                    } else {
+                        semantic_ty
+                    }
                 } else {
                     // Unsupported/unknown field access.
                     self.emit_expr(receiver);
                     JType::Object("java/lang/Object".into())
                 }
             }
-            Expr::Call { callee, args, line } => self.emit_call(callee, args, *line),
+            Expr::Call {
+                callee, args, line, ..
+            } => self.emit_call(callee, args, *line),
             Expr::ClassLit { ty, .. } => {
                 let primitive_owner = match ty {
                     JType::Boolean => Some("java/lang/Boolean"),
@@ -4532,6 +6023,29 @@ impl<'a> MethodGen<'a> {
                 args,
                 ..
             } => {
+                let effective_type = if let Some(receiver) = receiver {
+                    let receiver_class = match self.expr_type(receiver) {
+                        JType::Object(name) => Some(name),
+                        _ => None,
+                    };
+                    if let Some(receiver_class) = receiver_class {
+                        let simple = type_name
+                            .rsplit(['$', '/', '.'])
+                            .next()
+                            .unwrap_or(type_name);
+                        let candidate = format!("{receiver_class}${simple}");
+                        if self.program.class_by_internal(&candidate).is_some() {
+                            candidate
+                        } else {
+                            type_name.clone()
+                        }
+                    } else {
+                        type_name.clone()
+                    }
+                } else {
+                    type_name.clone()
+                };
+                let type_name = &effective_type;
                 let target_outer = self
                     .program
                     .class_by_internal(type_name)
@@ -4551,20 +6065,15 @@ impl<'a> MethodGen<'a> {
                     arg_types.push(cap.ty.clone());
                 }
                 let class_index = self.pool.class(type_name);
+                let new_pc = self.code.len() as u32;
+                let uninit = VType::Uninitialized(new_pc as u16);
                 self.emit_u2(0xbb, class_index);
-                self.push_stack(VType::Object(type_name.clone()));
+                self.push_stack(uninit.clone());
                 self.emit_op(0x59);
-                self.push_stack(VType::Object(type_name.clone()));
+                self.push_stack(uninit);
                 if let Some(outer) = &target_outer {
                     if let Some(receiver) = receiver {
-                        let skip_null_check = matches!(
-                            receiver.as_ref(),
-                            Expr::New { .. }
-                                | Expr::This(_)
-                                | Expr::QualifiedThis(..)
-                                | Expr::Super(_)
-                                | Expr::QualifiedSuper(..)
-                        );
+                        let skip_null_check = matches!(receiver.as_ref(), Expr::New { .. });
                         self.emit_expr_as(receiver, &JType::Object(outer.clone()));
                         if !skip_null_check {
                             self.emit_op(0x59);
@@ -4582,20 +6091,27 @@ impl<'a> MethodGen<'a> {
                             self.pop_stack();
                             self.emit_op(0x57);
                         }
-                    } else if self.method.flags & ACC_STATIC == 0
-                        && !(self.method.is_constructor && !self.this_initialized)
-                        && self.program.is_assignable(
-                            &JType::Object(self.class.internal_name.clone()),
-                            &JType::Object(outer.clone()),
-                        )
-                    {
-                        self.emit_op(0x2a);
-                        self.push_stack(self.current_this_vtype());
-                    } else if !self.emit_enclosing_instance(outer) {
-                        self.emit_int(0);
-                        self.pop_stack();
-                        self.emit_op(0x01);
-                        self.push_stack(VType::Null);
+                    } else {
+                        let target_is_local = self
+                            .program
+                            .class_by_internal(type_name)
+                            .is_some_and(|class| class.is_local);
+                        let use_this = !target_is_local
+                            && self.method.flags & ACC_STATIC == 0
+                            && !(self.method.is_constructor && !self.this_initialized)
+                            && self.program.is_assignable(
+                                &JType::Object(self.class.internal_name.clone()),
+                                &JType::Object(outer.clone()),
+                            );
+                        if use_this {
+                            self.emit_op(0x2a);
+                            self.push_stack(self.current_this_vtype());
+                        } else if !self.emit_enclosing_instance(outer) {
+                            self.emit_int(0);
+                            self.pop_stack();
+                            self.emit_op(0x01);
+                            self.push_stack(VType::Null);
+                        }
                     }
                 }
                 let ctor = self
@@ -4608,14 +6124,23 @@ impl<'a> MethodGen<'a> {
                     || make_ctor_descriptor(&arg_types),
                     |info| info.descriptor.clone(),
                 );
-                let user_params = ctor.as_ref().map(|m| {
-                    if target_outer.is_some() && !m.params.is_empty() {
-                        &m.params[1..]
-                    } else {
-                        &m.params[..]
-                    }
-                });
-                self.emit_arguments(args, user_params);
+                let user_params: Vec<JType> = ctor
+                    .as_ref()
+                    .map(|m| {
+                        let start = usize::from(target_outer.is_some() && !m.params.is_empty());
+                        let end = m.params.len().saturating_sub(captured.len());
+                        m.params[start.min(end)..end].to_vec()
+                    })
+                    .unwrap_or_default();
+                let pack_varargs = self.should_pack_varargs(ctor.as_ref(), args, &user_params);
+                self.emit_invocation_args(
+                    args,
+                    Some(&user_params),
+                    pack_varargs,
+                    ctor.as_ref().is_some_and(|info| info.varargs_generic),
+                    &[],
+                    None,
+                );
                 if !captured.is_empty() {
                     let line = expr.line();
                     for cap in &captured {
@@ -4624,12 +6149,16 @@ impl<'a> MethodGen<'a> {
                     }
                 }
                 let methodref = self.pool.methodref(type_name, "<init>", &descriptor);
-                for _ in 0..=arg_types.len() {
+                let pop_args = descriptor_param_count(&descriptor);
+                for _ in 0..=pop_args {
                     self.pop_stack();
                 }
                 self.emit_u2(0xb7, methodref);
-                if let Some(top) = self.stack.last_mut() {
-                    *top = VType::Object(type_name.clone());
+                let initialized = VType::Object(type_name.clone());
+                for slot in &mut self.stack {
+                    if *slot == VType::Uninitialized(new_pc as u16) {
+                        *slot = initialized.clone();
+                    }
                 }
                 JType::Object(type_name.clone())
             }
@@ -4686,7 +6215,7 @@ impl<'a> MethodGen<'a> {
                     JType::Array(element) => element.as_ref().clone(),
                     _ => JType::Object("java/lang/Object".into()),
                 };
-                self.emit_expr(array);
+                self.emit_expr_typed(array);
                 self.emit_expr_as(index, &JType::Int);
                 self.pop_stack();
                 self.pop_stack();
@@ -4737,17 +6266,70 @@ impl<'a> MethodGen<'a> {
                 self.emit_cond_false(cond, else_label);
                 self.set_line(then_expr.line());
                 self.emit_expr_as(then_expr, &result_ty);
-                self.emit_goto(end_label);
+                self.emit_goto_chain_follow(end_label);
                 self.place_label(else_label);
                 self.set_line(else_expr.line());
                 self.emit_expr_as(else_expr, &result_ty);
                 self.place_label(end_label);
                 result_ty
             }
-            Expr::Cast { ty, expr, .. } => {
+            Expr::Cast {
+                ty,
+                extra_bounds,
+                expr,
+                ..
+            } => {
+                if let Expr::Call {
+                    callee, args, line, ..
+                } = expr.as_ref()
+                    && self.signature_polymorphic_target(callee, args).is_some()
+                {
+                    self.emit_call_ctx(callee, args, *line, Some(ty.clone()));
+                    return ty.clone();
+                }
                 let source_ty = self.expr_type(expr);
-                self.emit_expr(expr);
-                self.emit_cast_conversion(&source_ty, ty);
+                let actual_source = self.emit_expr(expr);
+                if !extra_bounds.is_empty() {
+                    for bound in extra_bounds {
+                        if bound.is_reference() {
+                            let target_descriptor = bound.descriptor();
+                            let target_name = match bound {
+                                JType::Object(name) => name.as_str(),
+                                _ => target_descriptor.as_str(),
+                            };
+                            let class_index = self.pool.class(target_name);
+                            self.emit_u2(0xc0, class_index);
+                        }
+                    }
+                    if ty.is_reference() {
+                        let target_descriptor = ty.descriptor();
+                        let target_name = match ty {
+                            JType::Object(name) => name.as_str(),
+                            _ => target_descriptor.as_str(),
+                        };
+                        let class_index = self.pool.class(target_name);
+                        self.emit_u2(0xc0, class_index);
+                    }
+                    if let Some(top) = self.stack.last_mut() {
+                        *top = VType::from_jtype(ty);
+                    }
+                } else if (source_ty == JType::Null || actual_source == JType::Null)
+                    && ty.is_reference()
+                    && !matches!(ty, JType::Object(name) if name == "java/lang/Object")
+                {
+                    let target_descriptor = ty.descriptor();
+                    let target_name = match ty {
+                        JType::Object(name) => name.as_str(),
+                        _ => target_descriptor.as_str(),
+                    };
+                    let class_index = self.pool.class(target_name);
+                    self.emit_u2(0xc0, class_index);
+                    if let Some(top) = self.stack.last_mut() {
+                        *top = VType::from_jtype(ty);
+                    }
+                } else {
+                    self.emit_cast_conversion(&actual_source, ty);
+                }
                 ty.clone()
             }
         }
@@ -4762,7 +6344,30 @@ impl<'a> MethodGen<'a> {
             self.emit_array_init_body(element, elements);
             return;
         }
+        let box_target_source = self.expr_type(expr);
+        if let JType::Object(wrapper) = target
+            && let Some(target_prim) = unboxed_type(target)
+            && !box_target_source.is_reference()
+            && box_target_source != target_prim
+            && let Some(value) = self.const_eval(expr)
+            && let Some(coerced) = coerce_const(value, &box_target_source, &target_prim)
+        {
+            self.emit_constant_class_refs(expr);
+            self.emit_const_value(&coerced);
+            self.emit_box_to_wrapper(wrapper, &target_prim, expr.line());
+            return;
+        }
         let ternary_source = self.expr_type(expr);
+        let then_source_type = if let Expr::Ternary { then_expr, .. } = expr {
+            self.expr_type(then_expr)
+        } else {
+            ternary_source.clone()
+        };
+        let else_source_type = if let Expr::Ternary { else_expr, .. } = expr {
+            self.expr_type(else_expr)
+        } else {
+            ternary_source.clone()
+        };
         if let Expr::Ternary {
             cond,
             then_expr,
@@ -4780,11 +6385,21 @@ impl<'a> MethodGen<'a> {
             self.emit_cond_false(cond, else_label);
             self.set_line(then_expr.line());
             self.emit_expr_as(then_expr, target);
-            self.emit_goto(end_label);
+            self.emit_goto_chain_follow(end_label);
             self.place_label(else_label);
             self.set_line(else_expr.line());
             self.emit_expr_as(else_expr, target);
             self.place_label(end_label);
+            let both_assignable_to_target = self.program.is_assignable(&then_source_type, target)
+                && self.program.is_assignable(&else_source_type, target);
+            if !both_assignable_to_target {
+                if let Some(top) = self.stack.last().cloned() {
+                    let merged = vtype_to_jtype(&top);
+                    if merged != *target {
+                        self.convert_stack_line(&merged, target, Some(expr.line()));
+                    }
+                }
+            }
             return;
         }
         let source = self.expr_type(expr);
@@ -4796,8 +6411,30 @@ impl<'a> MethodGen<'a> {
             self.emit_const_value(&coerced);
             return;
         }
-        self.emit_expr(expr);
-        self.convert_stack_line(&source, target, Some(expr.line()));
+        let actual_source = self.emit_expr(expr);
+        if !target.is_reference()
+            && actual_source.is_reference()
+            && source.is_reference()
+            && unboxed_type(&source).is_some()
+        {
+            if actual_source != source {
+                self.convert_stack_line(&actual_source, &source, Some(expr.line()));
+            }
+            self.convert_stack_line(&source, target, Some(expr.line()));
+        } else {
+            self.convert_stack_line(&actual_source, target, Some(expr.line()));
+        }
+    }
+
+    fn emit_box_to_wrapper(&mut self, wrapper: &str, primitive: &JType, line: u32) {
+        let descriptor = format!("({})L{wrapper};", primitive.descriptor());
+        let value_of = self.pool.methodref(wrapper, "valueOf", &descriptor);
+        self.pop_stack();
+        if line != 0 {
+            self.set_line(line);
+        }
+        self.emit_u2(0xb8, value_of);
+        self.push_stack(VType::Object(wrapper.to_string()));
     }
 
     fn emit_new_array(&mut self, element: &JType) {
@@ -4843,6 +6480,14 @@ impl<'a> MethodGen<'a> {
     }
 
     fn emit_expr_void(&mut self, expr: &Expr) {
+        if let Expr::Call {
+            callee, args, line, ..
+        } = expr
+            && self.signature_polymorphic_target(callee, args).is_some()
+        {
+            self.emit_call_ctx(callee, args, *line, Some(JType::Void));
+            return;
+        }
         match expr {
             Expr::Assign { op, lhs, rhs, .. } => {
                 self.emit_assignment(*op, lhs, rhs, true);
@@ -4880,6 +6525,103 @@ impl<'a> MethodGen<'a> {
                     // stack already tracks wide slots
                 }
             }
+        }
+    }
+
+    fn should_pack_varargs(
+        &self,
+        info: Option<&MethodInfo>,
+        args: &[Expr],
+        params: &[JType],
+    ) -> bool {
+        let Some(info) = info else {
+            return false;
+        };
+        info.flags & crate::model::ACC_VARARGS != 0
+            && !params.is_empty()
+            && (args.len() != params.len()
+                || !args.last().is_some_and(|last| {
+                    self.program
+                        .is_assignable(&self.expr_type(last), params.last().unwrap())
+                }))
+    }
+
+    fn emit_invocation_args(
+        &mut self,
+        args: &[Expr],
+        params: Option<&[JType]>,
+        pack_varargs: bool,
+        varargs_generic: bool,
+        explicit_type_args: &[JType],
+        element_override: Option<JType>,
+    ) {
+        if !pack_varargs {
+            self.emit_arguments(args, params);
+            return;
+        }
+        let params = params.unwrap_or(&[]);
+        let fixed = params.len().saturating_sub(1);
+        let fixed_count = fixed.min(args.len());
+        let fixed_params: Vec<JType> = params[..fixed].to_vec();
+        self.emit_arguments(&args[..fixed_count], Some(&fixed_params[..fixed_count]));
+        let mut element = match params.last() {
+            Some(JType::Array(element)) => (**element).clone(),
+            _ => JType::Object("java/lang/Object".into()),
+        };
+        let extra = &args[fixed_count..];
+        let mut inferred_override = element_override;
+        if matches!(&element, JType::Object(name) if name == "java/lang/Object")
+            && explicit_type_args.len() == 1
+            && explicit_type_args[0].is_reference()
+        {
+            element = explicit_type_args[0].clone();
+            inferred_override = None;
+        }
+        if let Some(override_element) = inferred_override {
+            element = override_element;
+        } else if varargs_generic
+            && matches!(&element, JType::Object(name) if name == "java/lang/Object")
+            && !extra.is_empty()
+        {
+            let mut boxed: Vec<JType> = Vec::new();
+            let mut all_reference = true;
+            for arg in extra {
+                let ty = self.expr_type(arg);
+                if matches!(ty, JType::Null) {
+                    continue;
+                }
+                let ty = box_if_primitive(&ty);
+                if !ty.is_reference() {
+                    all_reference = false;
+                    break;
+                }
+                boxed.push(ty);
+            }
+            if all_reference && !boxed.is_empty() {
+                let common = self.common_supertype_of(&boxed);
+                let use_common = match &common {
+                    JType::Object(name) => name != "java/lang/Object",
+                    JType::Array(_) => true,
+                    _ => false,
+                };
+                if use_common {
+                    element = common;
+                }
+            }
+        }
+        self.emit_int(extra.len() as i32);
+        self.emit_new_array(&element);
+        let array_ty = JType::Array(Box::new(element.clone()));
+        let array_vtype = VType::from_jtype(&array_ty);
+        for (index, arg) in extra.iter().enumerate() {
+            self.emit_op(0x59);
+            self.push_stack(array_vtype.clone());
+            self.emit_int(index as i32);
+            self.emit_expr_as(arg, &element);
+            self.pop_stack();
+            self.pop_stack();
+            self.pop_stack();
+            self.emit_op(array_store_opcode(&element));
         }
     }
 
@@ -5065,44 +6807,84 @@ impl<'a> MethodGen<'a> {
             JType::Double => Some("java/lang/Double"),
             _ => None,
         };
-        if let (Some(wrapper), JType::Object(_)) = (wrapper, to) {
-            let descriptor = format!("({})L{wrapper};", from.descriptor());
-            let value_of = self.pool.methodref(wrapper, "valueOf", &descriptor);
-            self.pop_stack();
-            if let Some(line) = line {
-                self.set_line(line);
+        if let (Some(source_wrapper), JType::Object(target_name)) = (wrapper, to) {
+            let (wrapper_name, target_prim) = match unboxed_type(to) {
+                Some(target_prim) => (target_name.as_str(), target_prim),
+                None => (source_wrapper, from.clone()),
+            };
+            if *from != target_prim {
+                self.emit_cast_conversion(from, &target_prim);
             }
-            self.emit_u2(0xb8, value_of);
-            self.push_stack(VType::Object(wrapper.to_string()));
+            self.emit_box_to_wrapper(wrapper_name, &target_prim, line.unwrap_or(0));
             return;
         }
-        if let JType::Object(name) = from {
-            let unbox = match name.as_str() {
-                "java/lang/Boolean" => Some((JType::Boolean, "booleanValue", "()Z")),
-                "java/lang/Byte" => Some((JType::Byte, "byteValue", "()B")),
-                "java/lang/Short" => Some((JType::Short, "shortValue", "()S")),
-                "java/lang/Character" => Some((JType::Char, "charValue", "()C")),
-                "java/lang/Integer" => Some((JType::Int, "intValue", "()I")),
-                "java/lang/Long" => Some((JType::Long, "longValue", "()J")),
-                "java/lang/Float" => Some((JType::Float, "floatValue", "()F")),
-                "java/lang/Double" => Some((JType::Double, "doubleValue", "()D")),
-                _ => None,
-            };
-            if let Some((primitive, method, descriptor)) = unbox
-                && !to.is_reference()
+        if from.is_reference() && !to.is_reference() && *to != JType::Void {
+            if let JType::Object(source_name) = from
+                && let Some(source_prim) = unboxed_type(from)
             {
-                let methodref = self.pool.methodref(name, method, descriptor);
+                let (method, descriptor) = match source_prim {
+                    JType::Boolean => ("booleanValue", "()Z"),
+                    JType::Byte => ("byteValue", "()B"),
+                    JType::Short => ("shortValue", "()S"),
+                    JType::Char => ("charValue", "()C"),
+                    JType::Int => ("intValue", "()I"),
+                    JType::Long => ("longValue", "()J"),
+                    JType::Float => ("floatValue", "()F"),
+                    JType::Double => ("doubleValue", "()D"),
+                    _ => return,
+                };
+                let methodref = self.pool.methodref(source_name, method, descriptor);
                 self.pop_stack();
                 if let Some(line) = line {
                     self.set_line(line);
                 }
                 self.emit_u2(0xb6, methodref);
-                self.push_stack(VType::from_jtype(&primitive));
-                if &primitive != to {
-                    self.convert_stack(&primitive, to);
+                self.push_stack(VType::from_jtype(&source_prim));
+                if source_prim != *to {
+                    self.convert_stack(&source_prim, to);
                 }
                 return;
             }
+            let wrapper_name = match to {
+                JType::Boolean => "java/lang/Boolean",
+                JType::Byte => "java/lang/Byte",
+                JType::Short => "java/lang/Short",
+                JType::Char => "java/lang/Character",
+                JType::Int => "java/lang/Integer",
+                JType::Long => "java/lang/Long",
+                JType::Float => "java/lang/Float",
+                JType::Double => "java/lang/Double",
+                _ => return,
+            };
+            let primitive = unboxed_type(&JType::Object(wrapper_name.to_string()))
+                .unwrap_or_else(|| to.clone());
+            let class_index = self.pool.class(wrapper_name);
+            self.emit_u2(0xc0, class_index);
+            if let Some(top) = self.stack.last_mut() {
+                *top = VType::Object(wrapper_name.to_string());
+            }
+            let (method, descriptor) = match to {
+                JType::Boolean => ("booleanValue", "()Z"),
+                JType::Byte => ("byteValue", "()B"),
+                JType::Short => ("shortValue", "()S"),
+                JType::Char => ("charValue", "()C"),
+                JType::Int => ("intValue", "()I"),
+                JType::Long => ("longValue", "()J"),
+                JType::Float => ("floatValue", "()F"),
+                JType::Double => ("doubleValue", "()D"),
+                _ => return,
+            };
+            let methodref = self.pool.methodref(wrapper_name, method, descriptor);
+            self.pop_stack();
+            if let Some(line) = line {
+                self.set_line(line);
+            }
+            self.emit_u2(0xb6, methodref);
+            self.push_stack(VType::from_jtype(&primitive));
+            if primitive != *to {
+                self.convert_stack(&primitive, to);
+            }
+            return;
         }
         if from.is_reference()
             && to.is_reference()
@@ -5203,7 +6985,12 @@ impl<'a> MethodGen<'a> {
             let result_ty = self.expr_type(expr);
             if matches!(op, BinOp::Shl | BinOp::Shr | BinOp::Ushr) {
                 let lhs_ty = self.expr_type(lhs);
-                let result_ty = if lhs_ty == JType::Long {
+                let lhs_operand = if lhs_ty.is_reference() {
+                    unboxed_type(&lhs_ty).unwrap_or(lhs_ty)
+                } else {
+                    lhs_ty
+                };
+                let result_ty = if lhs_operand == JType::Long {
                     JType::Long
                 } else {
                     JType::Int
@@ -5277,6 +7064,7 @@ impl<'a> MethodGen<'a> {
         let mut dynamic_exprs: Vec<&Expr> = Vec::new();
         let mut dynamic_already: Vec<bool> = Vec::new();
         let mut dynamic_convert: Vec<bool> = Vec::new();
+        let mut dynamic_raw: Vec<bool> = Vec::new();
         let mut arg_types: Vec<JType> = Vec::new();
         for (index, part) in parts.iter().enumerate() {
             let already_loaded = index == 0 && first_on_stack;
@@ -5301,7 +7089,7 @@ impl<'a> MethodGen<'a> {
                 }
             }
             recipe.push('\u{0001}');
-            let ty = self.expr_type(part);
+            let (ty, raw) = self.concat_part_type(part);
             let convert = ty.is_reference() && !is_string_concat_reference(&ty);
             let arg_ty = if convert {
                 JType::Object("java/lang/String".into())
@@ -5312,11 +7100,15 @@ impl<'a> MethodGen<'a> {
             dynamic_exprs.push(part);
             dynamic_already.push(already_loaded);
             dynamic_convert.push(convert);
+            dynamic_raw.push(raw);
         }
         for index in 0..dynamic_exprs.len() {
             let expr = dynamic_exprs[index];
             if !dynamic_already[index] {
+                let saved_raw = self.raw_field_access;
+                self.raw_field_access = dynamic_raw[index];
                 self.emit_expr(expr);
+                self.raw_field_access = saved_raw;
             }
             if dynamic_convert[index] {
                 let value_of = self.pool.methodref(
@@ -5335,15 +7127,18 @@ impl<'a> MethodGen<'a> {
         }
         descriptor.push(')');
         descriptor.push_str(&return_ty.descriptor());
+        let bootstrap = BootstrapMethod::StringConcat {
+            recipe: recipe.clone(),
+        };
         let bootstrap_index = if let Some(index) = self
             .bootstraps
             .iter()
-            .position(|bootstrap| bootstrap.recipe == recipe)
+            .position(|existing| existing == &bootstrap)
         {
             index as u16
         } else {
             let index = self.bootstraps.len() as u16;
-            self.bootstraps.push(BootstrapMethod { recipe });
+            self.bootstraps.push(bootstrap);
             index
         };
         let indy =
@@ -5428,6 +7223,127 @@ impl<'a> MethodGen<'a> {
         }
     }
 
+    fn type_switch_bootstrap(&mut self, args: alloc::vec::Vec<String>) -> u16 {
+        let bootstrap = BootstrapMethod::TypeSwitch { args };
+        if let Some(index) = self
+            .bootstraps
+            .iter()
+            .position(|existing| existing == &bootstrap)
+        {
+            index as u16
+        } else {
+            let index = self.bootstraps.len() as u16;
+            self.bootstraps.push(bootstrap);
+            index
+        }
+    }
+
+    fn emit_pattern_switch(
+        &mut self,
+        selector: &Expr,
+        cases: &[SwitchCaseDecl],
+        line: u32,
+        selector_ty: &JType,
+    ) {
+        self.push_scope();
+        let selector_slot = self.allocate_slot(selector_ty.slots());
+        let start = self.code.len() as u32;
+        self.declare_local("", selector_ty.clone(), selector_slot, start);
+        self.set_line(line);
+        self.emit_expr_as(selector, selector_ty);
+        self.emit_store(selector_ty, selector_slot);
+        let index_slot = self.allocate_slot(1);
+        let start = self.code.len() as u32;
+        self.declare_local("", JType::Int, index_slot, start);
+        self.emit_int(0);
+        self.emit_store(&JType::Int, index_slot);
+
+        let case_labels: Vec<usize> = (0..cases.len()).map(|_| self.new_label()).collect();
+        let end = self.new_label();
+        let default_case = cases
+            .iter()
+            .position(|case| case.labels.iter().any(Option::is_none));
+        let default_label = default_case.map_or(end, |index| case_labels[index]);
+        let mut keyed: Vec<(i64, usize)> = Vec::new();
+        let mut bootstrap_args: Vec<String> = Vec::new();
+        let mut next_label = 0i64;
+        for (case_index, case) in cases.iter().enumerate() {
+            for label in case.labels.iter().flatten() {
+                match label {
+                    Expr::NullLit(_) => keyed.push((-1, case_index)),
+                    _ => {
+                        if let Some(text) = self.eval_const_string(label) {
+                            keyed.push((next_label, case_index));
+                            bootstrap_args.push(text);
+                            next_label += 1;
+                        } else if let Some(value) = self.eval_const_int(label) {
+                            keyed.push((value, case_index));
+                        }
+                    }
+                }
+            }
+        }
+        let bootstrap_index = self.type_switch_bootstrap(bootstrap_args);
+        let descriptor = alloc::format!("({}I)I", selector_ty.descriptor());
+        let indy = self
+            .pool
+            .invoke_dynamic(bootstrap_index, "typeSwitch", &descriptor);
+        let selector_frame_label = self.new_label();
+        self.place_label(selector_frame_label);
+        self.mark_frame_needed(selector_frame_label);
+        self.emit_load(selector_ty, selector_slot);
+        self.emit_load(&JType::Int, index_slot);
+        self.pop_stack();
+        self.pop_stack();
+        self.set_line(line);
+        self.emit_u2(0xba, indy);
+        self.code.extend_from_slice(&[0, 0]);
+        self.push_stack(VType::Int);
+        self.pop_stack();
+        if !cases.is_empty() {
+            for &label in &case_labels {
+                self.reference_label(label, Vec::new());
+            }
+            if default_case.is_none() {
+                self.reference_label(end, Vec::new());
+            }
+            self.emit_switch_instruction(&keyed, &case_labels, default_label);
+        }
+        self.loops.push(LoopContext {
+            break_label: end,
+            continue_label: None,
+            finalizer_depth: self.finalizers.len(),
+            scope_depth: self.scopes.len(),
+            is_switch: true,
+        });
+        for (index, case) in cases.iter().enumerate() {
+            self.place_label(case_labels[index]);
+            let is_last_case = index + 1 == cases.len();
+            let statement_count = case.statements.len();
+            for (position, statement) in case.statements.iter().enumerate() {
+                if !self.reachable {
+                    break;
+                }
+                let trailing_break = is_last_case
+                    && position + 1 == statement_count
+                    && matches!(statement, Stmt::Break { .. });
+                if trailing_break {
+                    self.reference_label(end, Vec::new());
+                    self.reachable = false;
+                    break;
+                }
+                self.emit_stmt(statement);
+            }
+            if case.is_arrow && !is_last_case && self.reachable {
+                self.emit_goto(end);
+                self.reachable = false;
+            }
+        }
+        self.loops.pop();
+        self.place_label(end);
+        self.pop_scope();
+    }
+
     fn emit_string_switch(&mut self, selector: &Expr, cases: &[SwitchCaseDecl], line: u32) {
         if cases.is_empty() {
             self.set_line(line);
@@ -5498,6 +7414,7 @@ impl<'a> MethodGen<'a> {
             second_cases.push(SwitchCaseDecl {
                 labels,
                 statements: case.statements.clone(),
+                is_arrow: case.is_arrow,
             });
         }
         let _ = null_case_label;
@@ -5555,18 +7472,13 @@ impl<'a> MethodGen<'a> {
             for (group_index, (_, strings)) in hash_groups.iter().enumerate() {
                 self.place_label(group_labels[group_index]);
                 let is_last_group = group_index + 1 == group_count;
-                let after_chain = if is_last_group {
-                    end_first
-                } else {
-                    self.new_label()
-                };
-                for index in (0..strings.len()).rev() {
-                    let text = &strings[index];
-                    let is_innermost = index == 0;
-                    let false_target = if is_innermost {
-                        after_chain
+                let string_count = strings.len();
+                for (index, text) in strings.iter().enumerate() {
+                    let is_last_string = index + 1 == string_count;
+                    let next_label = if is_last_string {
+                        None
                     } else {
-                        self.new_label()
+                        Some(self.new_label())
                     };
                     self.emit_load(&string_ty, s_slot);
                     let string_index = self.pool.string(text);
@@ -5580,6 +7492,7 @@ impl<'a> MethodGen<'a> {
                     self.emit_u2(0xb6, equals);
                     self.push_stack(VType::Int);
                     self.pop_stack();
+                    let false_target = next_label.unwrap_or(end_first);
                     self.emit_branch(0x99, false_target);
                     let pos = label_positions
                         .iter()
@@ -5587,18 +7500,24 @@ impl<'a> MethodGen<'a> {
                         .map_or(0, |(_, pos)| *pos);
                     self.emit_int(pos);
                     self.emit_store(&JType::Int, tmp_slot);
-                    if !is_innermost {
-                        self.emit_goto(after_chain);
-                        self.place_label(false_target);
+                    if !is_last_string {
+                        self.emit_goto(end_first);
+                        self.place_label(next_label.unwrap());
                     }
                 }
                 if !is_last_group {
                     self.emit_goto(end_first);
-                    self.place_label(after_chain);
                 }
             }
             self.place_label(end_first);
         }
+        let trivial_default_only = hash_groups.is_empty()
+            && second_cases.len() == 1
+            && second_cases[0].labels.iter().all(Option::is_none)
+            && second_cases[0]
+                .statements
+                .iter()
+                .all(|statement| matches!(statement, Stmt::Break { .. } | Stmt::Empty(_)));
         let synthetic_selector = Expr::Name(tmp_name, switch_line);
         let synthetic = Stmt::Switch {
             selector: synthetic_selector,
@@ -5606,7 +7525,40 @@ impl<'a> MethodGen<'a> {
             line: switch_line,
         };
         self.emit_stmt(&synthetic);
+        let end_pc = self.code.len() as u32;
         self.pop_scope();
+        if trivial_default_only {
+            for local in &mut self.locals {
+                if (local.slot == s_slot || local.slot == tmp_slot) && local.end == Some(end_pc) {
+                    local.end = Some(end_pc + 1);
+                }
+            }
+        }
+    }
+
+    fn concat_part_type(&self, expr: &Expr) -> (JType, bool) {
+        match expr {
+            Expr::Field { receiver, name, .. } => {
+                if let Some(field) = self.resolve_field_expr(receiver, name) {
+                    let semantic = self.semantic_field_type(Some(receiver), &field);
+                    if semantic != field.ty {
+                        return (field.ty, true);
+                    }
+                }
+            }
+            Expr::Name(name, _) => {
+                if self.active_local(name).is_none()
+                    && let Some(field) = self.lookup_field_in_current(name)
+                {
+                    let semantic = self.semantic_field_type(None, &field);
+                    if semantic != field.ty {
+                        return (field.ty, true);
+                    }
+                }
+            }
+            _ => {}
+        }
+        (self.expr_type(expr), false)
     }
 
     fn flatten_concat<'b>(&self, expr: &'b Expr, parts: &mut Vec<&'b Expr>) {
@@ -5641,7 +7593,15 @@ impl<'a> MethodGen<'a> {
             UnaryOp::Plus => {
                 let ty = self.expr_type(expr);
                 self.emit_expr(expr);
-                if ty.is_int_like() { JType::Int } else { ty }
+                if ty.is_reference() && unboxed_type(&ty).is_some() {
+                    let prim = unboxed_type(&ty).unwrap();
+                    self.convert_stack_line(&ty, &prim, Some(expr.line()));
+                    if prim.is_int_like() { JType::Int } else { prim }
+                } else if ty.is_int_like() {
+                    JType::Int
+                } else {
+                    ty
+                }
             }
             UnaryOp::Minus => {
                 if let Expr::IntLit(value, _) = expr {
@@ -5660,11 +7620,20 @@ impl<'a> MethodGen<'a> {
                     self.emit_double(bits ^ 0x8000_0000_0000_0000);
                     return JType::Double;
                 }
-                let ty = self.expr_type(expr);
-                let promoted = if ty.is_int_like() { JType::Int } else { ty };
+                let mut ty = self.expr_type(expr);
                 self.emit_expr(expr);
-                if promoted == JType::Int && self.expr_type(expr) != JType::Int {
-                    self.convert_stack(&self.expr_type(expr), &JType::Int);
+                if ty.is_reference() && unboxed_type(&ty).is_some() {
+                    let prim = unboxed_type(&ty).unwrap();
+                    self.convert_stack_line(&ty, &prim, Some(expr.line()));
+                    ty = prim;
+                }
+                let promoted = if ty.is_int_like() {
+                    JType::Int
+                } else {
+                    ty.clone()
+                };
+                if promoted == JType::Int && ty != JType::Int {
+                    self.convert_stack(&ty, &JType::Int);
                 }
                 self.pop_stack();
                 let opcode = match promoted {
@@ -5699,23 +7668,29 @@ impl<'a> MethodGen<'a> {
                 JType::Boolean
             }
             UnaryOp::BitNot => {
-                let ty = self.expr_type(expr);
+                let mut ty = self.expr_type(expr);
+                self.emit_expr(expr);
+                if ty.is_reference() && unboxed_type(&ty).is_some() {
+                    let prim = unboxed_type(&ty).unwrap();
+                    self.convert_stack_line(&ty, &prim, Some(expr.line()));
+                    ty = prim;
+                }
                 let promoted = if ty.is_int_like() {
                     JType::Int
                 } else {
                     ty.clone()
                 };
-                self.emit_expr(expr);
                 if promoted == JType::Int && ty != JType::Int {
                     self.convert_stack(&ty, &JType::Int);
                 }
-                self.emit_int(-1);
                 if promoted == JType::Long {
+                    self.emit_long(-1);
                     self.pop_stack();
                     self.emit_op(0x83); // lxor
                     self.pop_stack();
                     self.push_stack(VType::Long);
                 } else {
+                    self.emit_int(-1);
                     self.pop_stack();
                     self.pop_stack();
                     self.emit_op(0x82); // ixor
@@ -5739,6 +7714,15 @@ impl<'a> MethodGen<'a> {
         match expr {
             Expr::Name(name, _) => {
                 if let Some((slot, ty)) = self.active_local(name) {
+                    if ty.is_reference() && unboxed_type(&ty).is_some() {
+                        return self.emit_boxed_local_inc_dec(
+                            slot,
+                            &ty,
+                            delta,
+                            is_post,
+                            void_context,
+                        );
+                    }
                     if ty.is_int_like() || ty == JType::Boolean {
                         if is_post && !void_context {
                             self.emit_load(&ty, slot);
@@ -5750,50 +7734,37 @@ impl<'a> MethodGen<'a> {
                         }
                         return ty;
                     }
-                    if void_context {
-                        // read, add, store for non-int locals
-                        self.emit_load(&ty, slot);
-                        self.emit_int(delta);
-                        self.emit_binary_opcode_for_type(
-                            if delta < 0 { BinOp::Sub } else { BinOp::Add },
-                            &ty,
-                        );
-                        self.emit_store(&ty, slot);
-                        return ty;
-                    }
-                    self.emit_load(&ty, slot);
                     if is_post {
-                        // duplicate old value while computing new
-                        // only handle 1-slot types
-                        self.emit_op(0x59);
-                        self.push_stack(VType::from_jtype(&ty));
-                        self.emit_int(delta);
-                        self.emit_binary_opcode_for_type(
-                            if delta < 0 { BinOp::Sub } else { BinOp::Add },
-                            &ty,
-                        );
+                        let temp_slot = self.allocate_slot(ty.slots());
+                        self.push_scope();
+                        let start = self.code.len() as u32;
+                        self.declare_local("", ty.clone(), temp_slot, start);
+                        self.emit_load(&ty, slot);
+                        self.emit_store(&ty, temp_slot);
+                        self.emit_load(&ty, slot);
+                        self.emit_inc_dec_value(&ty, delta);
                         self.emit_store(&ty, slot);
+                        self.emit_load(&ty, temp_slot);
+                        if void_context {
+                            self.pop_stack();
+                            self.emit_op(if ty.is_wide() { 0x58 } else { 0x57 });
+                        }
+                        self.pop_scope();
                         return ty;
                     }
-                    self.emit_int(delta);
-                    self.emit_binary_opcode_for_type(
-                        if delta < 0 { BinOp::Sub } else { BinOp::Add },
-                        &ty,
-                    );
-                    self.emit_store(&ty, slot);
                     self.emit_load(&ty, slot);
+                    self.emit_inc_dec_value(&ty, delta);
+                    if !void_context {
+                        self.stack_dup_value(ty.is_wide());
+                    }
+                    self.emit_store(&ty, slot);
                     return ty;
                 }
-                if let Some(field) = self.lookup_field_in_current(name) {
-                    return self.emit_field_inc_dec(&field, None, delta, is_post, void_context);
-                }
-                JType::Int
-            }
-            Expr::Field { receiver, name, .. } => {
-                if let Some(field) = self.resolve_field_expr(receiver, name) {
+                if let Some((field, chain)) = self.lookup_field_chain(name) {
                     return self.emit_field_inc_dec(
                         &field,
-                        Some(receiver.as_ref()),
+                        None,
+                        Some(&chain),
                         delta,
                         is_post,
                         void_context,
@@ -5801,105 +7772,679 @@ impl<'a> MethodGen<'a> {
                 }
                 JType::Int
             }
+            Expr::Field {
+                receiver,
+                name,
+                site_id,
+                ..
+            } => {
+                if let Expr::QualifiedSuper(..) = receiver.as_ref()
+                    && let Some(accessors) =
+                        self.program.qualified_super_accessors.get(site_id).cloned()
+                {
+                    if accessors.len() >= 3 {
+                        if let Some(field) = self.resolve_field_expr(receiver, name) {
+                            let semantic_ty = self.semantic_field_type(Some(receiver), &field);
+                            return self.emit_qualified_super_boxed_post_inc(
+                                receiver,
+                                &accessors,
+                                &semantic_ty,
+                                delta,
+                                void_context,
+                            );
+                        }
+                    } else if let Some(accessor) = accessors.first() {
+                        if accessor.has_receiver {
+                            self.emit_expr(receiver);
+                            self.pop_stack();
+                        } else {
+                            self.emit_expr(receiver);
+                            self.pop_stack();
+                            self.emit_op(0x57);
+                        }
+                        let methodref = self.pool.methodref(
+                            &accessor.acc_owner,
+                            &accessor.name,
+                            &accessor.descriptor,
+                        );
+                        self.emit_u2(0xb8, methodref);
+                        if accessor.return_ty != JType::Void {
+                            self.push_stack(VType::from_jtype(&accessor.return_ty));
+                            if void_context {
+                                if accessor.return_ty.is_wide() {
+                                    self.emit_op(0x58);
+                                } else {
+                                    self.emit_op(0x57);
+                                }
+                                self.pop_stack();
+                            }
+                        }
+                        return accessor.return_ty.clone();
+                    }
+                }
+                if let Some(field) = self.resolve_field_expr(receiver, name) {
+                    return self.emit_field_inc_dec(
+                        &field,
+                        Some(receiver.as_ref()),
+                        None,
+                        delta,
+                        is_post,
+                        void_context,
+                    );
+                }
+                JType::Int
+            }
+            Expr::ArrayAccess { array, index, .. } => {
+                let array_ty = self.expr_type(array);
+                let element = match &array_ty {
+                    JType::Array(element) => element.as_ref().clone(),
+                    _ => JType::Object("java/lang/Object".into()),
+                };
+                if element.is_reference() && unboxed_type(&element).is_some() {
+                    self.push_scope();
+                    let array_slot = self.allocate_slot(1);
+                    let start = self.code.len() as u32;
+                    self.declare_local("", array_ty.clone(), array_slot, start);
+                    self.emit_expr(array);
+                    self.emit_store(&array_ty, array_slot);
+                    let index_slot = self.allocate_slot(1);
+                    let start = self.code.len() as u32;
+                    self.declare_local("", JType::Int, index_slot, start);
+                    self.emit_expr_as(index, &JType::Int);
+                    self.emit_store(&JType::Int, index_slot);
+                    let old_slot = self.allocate_slot(element.slots());
+                    let start = self.code.len() as u32;
+                    self.declare_local("", element.clone(), old_slot, start);
+                    self.emit_load(&array_ty, array_slot);
+                    self.emit_load(&JType::Int, index_slot);
+                    self.pop_stack();
+                    self.pop_stack();
+                    self.emit_op(array_load_opcode(&element));
+                    self.push_stack(VType::from_jtype(&element));
+                    self.emit_store(&element, old_slot);
+                    self.emit_load(&array_ty, array_slot);
+                    self.emit_load(&JType::Int, index_slot);
+                    self.emit_load(&array_ty, array_slot);
+                    self.emit_load(&JType::Int, index_slot);
+                    self.pop_stack();
+                    self.pop_stack();
+                    self.emit_op(array_load_opcode(&element));
+                    self.push_stack(VType::from_jtype(&element));
+                    self.emit_boxed_value_inc(&element, delta);
+                    self.pop_stack();
+                    self.pop_stack();
+                    self.pop_stack();
+                    self.emit_op(array_store_opcode(&element));
+                    self.emit_load(&element, old_slot);
+                    if void_context {
+                        self.pop_stack();
+                        self.emit_op(0x57);
+                    }
+                    self.pop_scope();
+                    return element;
+                }
+                self.emit_expr(array);
+                self.emit_expr_as(index, &JType::Int);
+                self.emit_op(0x5c);
+                let idx_v = self.stack.last().cloned().unwrap_or(VType::Top);
+                let arr_v = self
+                    .stack
+                    .get(self.stack.len().saturating_sub(2))
+                    .cloned()
+                    .unwrap_or(VType::Top);
+                self.push_stack(arr_v);
+                self.push_stack(idx_v);
+                self.emit_op(array_load_opcode(&element));
+                self.pop_stack();
+                self.pop_stack();
+                self.push_stack(VType::from_jtype(&element));
+                if is_post && !void_context {
+                    self.stack_dup_array_value(element.is_wide());
+                }
+                self.emit_inc_dec_value(&element, delta);
+                if !is_post && !void_context {
+                    self.stack_dup_array_value(element.is_wide());
+                }
+                self.pop_stack();
+                self.pop_stack();
+                self.pop_stack();
+                self.emit_op(array_store_opcode(&element));
+                element
+            }
             _ => JType::Int,
         }
     }
 
-    fn stack_dup(&mut self) {
-        let top = self.stack.last().cloned().unwrap_or(VType::Top);
-        self.emit_op(0x59);
-        self.push_stack(top);
+    fn emit_inc_dec_value(&mut self, ty: &JType, delta: i32) {
+        let bin = if delta < 0 { BinOp::Sub } else { BinOp::Add };
+        match ty {
+            JType::Long => {
+                self.emit_long(1);
+                self.emit_binary_opcode_for_type(bin, &JType::Long);
+            }
+            JType::Float => {
+                self.emit_float(1.0f32.to_bits());
+                self.emit_binary_opcode_for_type(bin, &JType::Float);
+            }
+            JType::Double => {
+                self.emit_double(1.0f64.to_bits());
+                self.emit_binary_opcode_for_type(bin, &JType::Double);
+            }
+            JType::Byte | JType::Short | JType::Char | JType::Int => {
+                self.emit_int(1);
+                self.emit_binary_opcode_for_type(bin, &JType::Int);
+                if *ty != JType::Int {
+                    self.emit_cast_conversion(&JType::Int, ty);
+                }
+            }
+            _ => {
+                self.emit_int(delta);
+                self.emit_binary_opcode_for_type(bin, ty);
+            }
+        }
     }
 
-    fn stack_dup_x1(&mut self) {
-        let top = self.pop_stack();
-        let second = self.pop_stack();
-        self.emit_op(0x5a);
-        self.push_stack(top.clone());
-        self.push_stack(second);
-        self.push_stack(top);
+    fn emit_boxed_value_inc(&mut self, wrapper_ty: &JType, delta: i32) {
+        let Some(prim) = unboxed_type(wrapper_ty) else {
+            return;
+        };
+        self.convert_stack(wrapper_ty, &prim);
+        match prim {
+            JType::Byte | JType::Short | JType::Char | JType::Int => {
+                self.convert_stack(&prim, &JType::Int);
+                self.emit_int(1);
+                self.emit_binary_opcode_for_type(
+                    if delta < 0 { BinOp::Sub } else { BinOp::Add },
+                    &JType::Int,
+                );
+                if prim != JType::Int {
+                    self.emit_cast_conversion(&JType::Int, &prim);
+                }
+            }
+            JType::Long => {
+                self.emit_long(1);
+                self.emit_binary_opcode_for_type(
+                    if delta < 0 { BinOp::Sub } else { BinOp::Add },
+                    &JType::Long,
+                );
+            }
+            JType::Float => {
+                self.emit_float(1.0f32.to_bits());
+                self.emit_binary_opcode_for_type(
+                    if delta < 0 { BinOp::Sub } else { BinOp::Add },
+                    &JType::Float,
+                );
+            }
+            JType::Double => {
+                self.emit_double(1.0f64.to_bits());
+                self.emit_binary_opcode_for_type(
+                    if delta < 0 { BinOp::Sub } else { BinOp::Add },
+                    &JType::Double,
+                );
+            }
+            _ => {}
+        }
+        if let JType::Object(wrapper) = wrapper_ty {
+            let descriptor = format!("({})L{wrapper};", prim.descriptor());
+            let value_of = self.pool.methodref(wrapper, "valueOf", &descriptor);
+            self.pop_stack();
+            self.emit_u2(0xb8, value_of);
+            self.push_stack(VType::Object(wrapper.clone()));
+        }
+    }
+
+    fn emit_qualified_super_boxed_post_inc(
+        &mut self,
+        receiver: &Expr,
+        accessors: &[crate::program::QualifiedSuperAccessor],
+        semantic_ty: &JType,
+        delta: i32,
+        void_context: bool,
+    ) -> JType {
+        let get1 = &accessors[0];
+        let set = &accessors[1];
+        let get2 = &accessors[2];
+        self.push_scope();
+        let temp_slot = self.allocate_slot(semantic_ty.slots());
+        let start = self.code.len() as u32;
+        self.declare_local("", semantic_ty.clone(), temp_slot, start);
+        // old = get1()
+        if get1.has_receiver {
+            self.emit_expr(receiver);
+        }
+        let methodref = self
+            .pool
+            .methodref(&get1.acc_owner, &get1.name, &get1.descriptor);
+        if get1.has_receiver {
+            self.pop_stack();
+        }
+        self.emit_u2(0xb8, methodref);
+        self.push_stack(VType::from_jtype(&get1.return_ty));
+        if get1.return_ty != *semantic_ty {
+            self.convert_stack_line(&get1.return_ty, semantic_ty, Some(receiver.line()));
+        }
+        self.emit_store(semantic_ty, temp_slot);
+        // receiver for setter evaluated before the RHS read
+        if set.has_receiver {
+            self.emit_expr(receiver);
+        }
+        if get2.has_receiver {
+            self.emit_expr(receiver);
+        }
+        let methodref = self
+            .pool
+            .methodref(&get2.acc_owner, &get2.name, &get2.descriptor);
+        if get2.has_receiver {
+            self.pop_stack();
+        }
+        self.emit_u2(0xb8, methodref);
+        self.push_stack(VType::from_jtype(&get2.return_ty));
+        if get2.return_ty != *semantic_ty {
+            self.convert_stack_line(&get2.return_ty, semantic_ty, Some(receiver.line()));
+        }
+        self.emit_boxed_value_inc(semantic_ty, delta);
+        let value_param = set
+            .params
+            .last()
+            .cloned()
+            .unwrap_or_else(|| set.return_ty.clone());
+        if value_param != *semantic_ty && !self.program.is_assignable(semantic_ty, &value_param) {
+            self.convert_stack_line(semantic_ty, &value_param, Some(receiver.line()));
+        }
+        let methodref = self
+            .pool
+            .methodref(&set.acc_owner, &set.name, &set.descriptor);
+        let pop_count = usize::from(set.has_receiver) + 1;
+        for _ in 0..pop_count {
+            self.pop_stack();
+        }
+        self.emit_u2(0xb8, methodref);
+        self.push_stack(VType::from_jtype(&set.return_ty));
+        self.pop_stack();
+        if set.return_ty.is_wide() {
+            self.emit_op(0x58);
+        } else {
+            self.emit_op(0x57);
+        }
+        self.emit_load(semantic_ty, temp_slot);
+        if void_context {
+            if semantic_ty.is_wide() {
+                self.emit_op(0x58);
+            } else {
+                self.emit_op(0x57);
+            }
+            self.pop_stack();
+        }
+        self.pop_scope();
+        semantic_ty.clone()
+    }
+
+    fn emit_boxed_local_inc_dec(
+        &mut self,
+        slot: u16,
+        ty: &JType,
+        delta: i32,
+        is_post: bool,
+        void_context: bool,
+    ) -> JType {
+        if is_post {
+            let temp_slot = self.allocate_slot(ty.slots());
+            self.push_scope();
+            let start = self.code.len() as u32;
+            self.declare_local("", ty.clone(), temp_slot, start);
+            self.emit_load(ty, slot);
+            self.emit_store(ty, temp_slot);
+            self.emit_load(ty, slot);
+            self.emit_boxed_value_inc(ty, delta);
+            self.emit_store(ty, slot);
+            self.emit_load(ty, temp_slot);
+            if void_context {
+                self.pop_stack();
+                self.emit_op(0x57);
+            }
+            self.pop_scope();
+            return ty.clone();
+        }
+        self.emit_load(ty, slot);
+        self.emit_boxed_value_inc(ty, delta);
+        if !void_context {
+            self.stack_dup_value(false);
+        }
+        self.emit_store(ty, slot);
+        ty.clone()
+    }
+
+    fn is_simple_field_receiver(receiver: &Expr) -> bool {
+        matches!(
+            receiver,
+            Expr::This(_) | Expr::Super(_) | Expr::QualifiedThis(..) | Expr::QualifiedSuper(..)
+        )
+    }
+
+    fn emit_field_receiver(&mut self, field: &FieldInfo, receiver: Option<&Expr>) -> String {
+        let owner = receiver.map_or_else(
+            || self.class.internal_name.clone(),
+            |recv| self.field_site_owner(recv, field),
+        );
+        if let Some(recv_expr) = receiver {
+            self.emit_expr_typed(recv_expr);
+        } else {
+            self.emit_op(0x2a);
+            self.push_stack(self.current_this_vtype());
+        }
+        owner
     }
 
     fn emit_field_inc_dec(
         &mut self,
         field: &FieldInfo,
         receiver: Option<&Expr>,
+        chain: Option<&[String]>,
         delta: i32,
         is_post: bool,
         void_context: bool,
     ) -> JType {
         let descriptor = field.ty.descriptor();
         let is_static = field.flags & ACC_STATIC != 0;
-        let owner = receiver.map_or_else(
-            || self.class.internal_name.clone(),
-            |recv| self.field_site_owner(recv, field),
-        );
+        let owner = if let Some(recv) = receiver {
+            self.field_site_owner(recv, field)
+        } else if chain.is_some_and(|chain| !chain.is_empty()) {
+            field.owner.clone()
+        } else {
+            self.class.internal_name.clone()
+        };
+        if is_static
+            && chain.is_none()
+            && receiver.is_some_and(|recv| self.receiver_class_name(recv).is_none())
+        {
+            self.emit_expr_void(receiver.unwrap());
+        }
+        let index = self.pool.fieldref(&owner, &field.name, &descriptor);
+        let semantic_ty = if let Some(recv) = receiver {
+            self.semantic_field_type(Some(recv), field)
+        } else {
+            self.semantic_field_type(None, field)
+        };
         let field_vtype = VType::from_jtype(&field.ty);
         let keep_value = !void_context;
-        if is_static {
-            let index = self.pool.fieldref(&owner, &field.name, &descriptor);
-            self.emit_u2(0xb2, index);
-            self.push_stack(field_vtype.clone());
-            if is_post && keep_value {
-                self.stack_dup();
+        let boxed = semantic_ty.is_reference() && unboxed_type(&semantic_ty).is_some();
+        if boxed {
+            let spill = !is_static
+                && chain.is_none()
+                && receiver.is_some_and(|r| !Self::is_simple_field_receiver(r));
+            let recv_ty = receiver.map(|r| self.expr_type(r));
+            if spill || is_post {
+                self.push_scope();
             }
-            self.emit_int(delta);
-            self.emit_binary_opcode_for_type(
-                if delta < 0 { BinOp::Sub } else { BinOp::Add },
-                &field.ty,
-            );
-            if !is_post && keep_value {
-                self.stack_dup();
-            }
-            let index = self.pool.fieldref(&owner, &field.name, &descriptor);
-            self.pop_stack();
-            self.emit_u2(0xb3, index);
-            if keep_value {
-                if !is_post {
-                    self.pop_stack();
-                    self.push_stack(field_vtype);
+            let recv_slot = if spill {
+                let slot = self.allocate_slot(1);
+                let start = self.code.len() as u32;
+                let ty = recv_ty
+                    .clone()
+                    .unwrap_or(JType::Object("java/lang/Object".into()));
+                self.declare_local("", ty.clone(), slot, start);
+                self.emit_expr_as(receiver.unwrap(), &ty);
+                self.emit_store(&ty, slot);
+                Some(slot)
+            } else {
+                None
+            };
+            let load_receiver = |mg: &mut Self| {
+                if let Some(slot) = recv_slot {
+                    let ty = recv_ty
+                        .clone()
+                        .unwrap_or(JType::Object("java/lang/Object".into()));
+                    mg.emit_load(&ty, slot);
+                } else if let Some(chain) = chain {
+                    if chain.is_empty() {
+                        mg.emit_op(0x2a);
+                        mg.push_stack(mg.current_this_vtype());
+                    } else {
+                        let _ = mg.emit_load_this_at_chain(chain);
+                    }
                 } else {
-                    // putstatic popped new, old remains
+                    let _ = mg.emit_field_receiver(field, receiver);
+                }
+            };
+            if is_post {
+                let temp_slot = self.allocate_slot(semantic_ty.slots());
+                let start = self.code.len() as u32;
+                self.declare_local("", semantic_ty.clone(), temp_slot, start);
+                if is_static {
+                    self.emit_field_read_semantic(true, index, field, &semantic_ty);
+                } else {
+                    load_receiver(self);
+                    self.pop_stack();
+                    self.emit_field_read_semantic(false, index, field, &semantic_ty);
+                }
+                self.emit_store(&semantic_ty, temp_slot);
+                if is_static {
+                    self.emit_field_read_semantic(true, index, field, &semantic_ty);
+                } else {
+                    load_receiver(self);
+                    load_receiver(self);
+                    self.pop_stack();
+                    self.emit_field_read_semantic(false, index, field, &semantic_ty);
+                }
+                self.emit_boxed_value_inc(&semantic_ty, delta);
+                self.emit_u2(if is_static { 0xb3 } else { 0xb5 }, index);
+                self.pop_stack();
+                if !is_static {
+                    self.pop_stack();
+                }
+                self.emit_load(&semantic_ty, temp_slot);
+                if void_context {
+                    self.pop_stack();
+                    self.emit_op(0x57);
+                }
+                self.pop_scope();
+                return semantic_ty.clone();
+            }
+            if is_static {
+                self.emit_field_read_semantic(true, index, field, &semantic_ty);
+            } else {
+                load_receiver(self);
+                load_receiver(self);
+                self.pop_stack();
+                self.emit_field_read_semantic(false, index, field, &semantic_ty);
+            }
+            self.emit_boxed_value_inc(&semantic_ty, delta);
+            let preserve = keep_value || spill;
+            if preserve {
+                if is_static {
+                    self.stack_dup_value(false);
+                } else {
+                    self.stack_dup_x1_value(false);
                 }
             }
+            self.emit_u2(if is_static { 0xb3 } else { 0xb5 }, index);
+            self.pop_stack();
+            if !is_static {
+                self.pop_stack();
+            }
+            if preserve && void_context {
+                self.pop_stack();
+                self.emit_op(0x57);
+            }
+            if spill || is_post {
+                self.pop_scope();
+            }
+            return semantic_ty.clone();
+        }
+        let old_keep = is_post && keep_value;
+        if is_static {
+            self.emit_u2(0xb2, index);
+            self.push_stack(field_vtype.clone());
+            if old_keep {
+                self.stack_dup_value(field.ty.is_wide());
+            }
+            let bin = if delta < 0 { BinOp::Sub } else { BinOp::Add };
+            match field.ty {
+                JType::Long => {
+                    self.emit_long(1);
+                    self.emit_binary_opcode_for_type(bin, &JType::Long);
+                }
+                JType::Float => {
+                    self.emit_float(1.0f32.to_bits());
+                    self.emit_binary_opcode_for_type(bin, &JType::Float);
+                }
+                JType::Double => {
+                    self.emit_double(1.0f64.to_bits());
+                    self.emit_binary_opcode_for_type(bin, &JType::Double);
+                }
+                JType::Byte | JType::Short | JType::Char => {
+                    self.emit_int(1);
+                    self.emit_binary_opcode_for_type(bin, &JType::Int);
+                    self.emit_cast_conversion(&JType::Int, &field.ty);
+                }
+                _ => {
+                    self.emit_int(1);
+                    self.emit_binary_opcode_for_type(bin, &JType::Int);
+                }
+            }
+            if !is_post && keep_value {
+                self.stack_dup_value(field.ty.is_wide());
+            }
+            self.emit_u2(0xb3, index);
+            self.pop_stack();
             return field.ty.clone();
         }
-        if let Some(recv_expr) = receiver {
-            self.emit_expr(recv_expr);
+        if let Some(chain) = chain {
+            if chain.is_empty() {
+                self.emit_op(0x2a);
+                self.push_stack(self.current_this_vtype());
+            } else {
+                let _ = self.emit_load_this_at_chain(chain);
+            }
         } else {
-            self.emit_op(0x2a);
-            self.push_stack(self.current_this_vtype());
+            let _ = self.emit_field_receiver(field, receiver);
         }
-        let index = self.pool.fieldref(&owner, &field.name, &descriptor);
-        self.stack_dup();
-        self.pop_stack(); // receiver consumed by getfield
+        self.stack_dup_value(false);
+        self.pop_stack();
         self.emit_u2(0xb4, index);
         self.push_stack(field_vtype.clone());
-        if is_post && keep_value {
-            self.stack_dup_x1();
+        if old_keep {
+            self.stack_dup_x1_value(field.ty.is_wide());
         }
-        self.emit_int(delta);
-        self.emit_binary_opcode_for_type(
-            if delta < 0 { BinOp::Sub } else { BinOp::Add },
-            &field.ty,
-        );
+        let bin = if delta < 0 { BinOp::Sub } else { BinOp::Add };
+        match field.ty {
+            JType::Long => {
+                self.emit_long(1);
+                self.emit_binary_opcode_for_type(bin, &JType::Long);
+            }
+            JType::Float => {
+                self.emit_float(1.0f32.to_bits());
+                self.emit_binary_opcode_for_type(bin, &JType::Float);
+            }
+            JType::Double => {
+                self.emit_double(1.0f64.to_bits());
+                self.emit_binary_opcode_for_type(bin, &JType::Double);
+            }
+            JType::Byte | JType::Short | JType::Char => {
+                self.emit_int(1);
+                self.emit_binary_opcode_for_type(bin, &JType::Int);
+                self.emit_cast_conversion(&JType::Int, &field.ty);
+            }
+            _ => {
+                self.emit_int(1);
+                self.emit_binary_opcode_for_type(bin, &JType::Int);
+            }
+        }
         if !is_post && keep_value {
-            self.stack_dup_x1();
+            self.stack_dup_x1_value(field.ty.is_wide());
         }
-        let index = self.pool.fieldref(&owner, &field.name, &descriptor);
-        self.pop_stack();
-        self.pop_stack();
         self.emit_u2(0xb5, index);
+        self.pop_stack();
+        self.pop_stack();
         field.ty.clone()
     }
 
-    fn emit_compound_rhs(&mut self, op: AssignOp, rhs: &Expr) {
+    fn emit_compound_operation(&mut self, op: AssignOp, lhs_ty: &JType, rhs: &Expr) -> JType {
         let bin = assign_to_binop(op);
         if matches!(bin, BinOp::Shl | BinOp::Shr | BinOp::Ushr) {
+            let lhs_prim = if lhs_ty.is_reference() {
+                unboxed_type(lhs_ty).unwrap_or_else(|| lhs_ty.clone())
+            } else {
+                lhs_ty.clone()
+            };
+            let operand_ty = if lhs_prim == JType::Long {
+                JType::Long
+            } else {
+                JType::Int
+            };
+            if lhs_ty != &operand_ty {
+                self.convert_stack(lhs_ty, &operand_ty);
+            }
             self.emit_expr_as(rhs, &JType::Int);
-        } else {
-            self.emit_expr(rhs);
+            self.pop_stack();
+            self.pop_stack();
+            let opcode = match (bin, &operand_ty) {
+                (BinOp::Shl, JType::Long) => 0x79,
+                (BinOp::Shr, JType::Long) => 0x7b,
+                (BinOp::Ushr, JType::Long) => 0x7d,
+                (BinOp::Shl, _) => 0x78,
+                (BinOp::Shr, _) => 0x7a,
+                (BinOp::Ushr, _) => 0x7c,
+                _ => 0x78,
+            };
+            self.emit_op(opcode);
+            self.push_stack(VType::from_jtype(&operand_ty));
+            if lhs_ty != &operand_ty {
+                self.emit_cast_conversion(&operand_ty, lhs_ty);
+            }
+            return lhs_ty.clone();
         }
+        let lhs_prim = if lhs_ty.is_reference() {
+            unboxed_type(lhs_ty).unwrap_or_else(|| lhs_ty.clone())
+        } else {
+            lhs_ty.clone()
+        };
+        let rhs_ty = self.expr_type(rhs);
+        let rhs_prim = if rhs_ty.is_reference() {
+            unboxed_type(&rhs_ty).unwrap_or(rhs_ty.clone())
+        } else {
+            rhs_ty.clone()
+        };
+        let operand_ty = if lhs_prim == JType::Boolean && rhs_prim == JType::Boolean {
+            JType::Int
+        } else {
+            numeric_promote(&lhs_prim, &rhs_prim)
+        };
+        if lhs_ty != &operand_ty {
+            self.convert_stack(lhs_ty, &operand_ty);
+        }
+        self.emit_expr_as(rhs, &operand_ty);
+        self.emit_binary_opcode_for_type(bin, &operand_ty);
+        if lhs_ty != &operand_ty {
+            self.emit_cast_conversion(&operand_ty, lhs_ty);
+        }
+        lhs_ty.clone()
+    }
+
+    fn stack_dup_value(&mut self, wide: bool) {
+        let top = self.stack.last().cloned().unwrap_or(VType::Top);
+        self.emit_op(if wide { 0x5c } else { 0x59 });
+        self.push_stack(top);
+    }
+
+    fn stack_dup_x1_value(&mut self, wide: bool) {
+        let value = self.pop_stack();
+        let receiver = self.pop_stack();
+        self.emit_op(if wide { 0x5d } else { 0x5a });
+        self.push_stack(value.clone());
+        self.push_stack(receiver);
+        self.push_stack(value);
+    }
+
+    fn stack_dup_array_value(&mut self, wide: bool) {
+        let value = self.pop_stack();
+        let index = self.pop_stack();
+        let array = self.pop_stack();
+        self.emit_op(if wide { 0x5e } else { 0x5b });
+        self.push_stack(value.clone());
+        self.push_stack(array);
+        self.push_stack(index);
+        self.push_stack(value);
     }
 
     fn emit_binary_opcode_for_type(&mut self, op: BinOp, ty: &JType) {
@@ -5931,13 +8476,7 @@ impl<'a> MethodGen<'a> {
                             self.emit_store(&ty, slot);
                         } else {
                             self.emit_expr_as(rhs, &ty);
-                            if ty.is_wide() {
-                                self.emit_op(0x5a); // dup2
-                                self.push_stack(VType::from_jtype(&ty));
-                            } else {
-                                self.emit_op(0x59); // dup
-                                self.push_stack(VType::from_jtype(&ty));
-                            }
+                            self.stack_dup_value(ty.is_wide());
                             self.emit_store(&ty, slot);
                         }
                         return ty;
@@ -5948,25 +8487,38 @@ impl<'a> MethodGen<'a> {
                         self.emit_load(&ty, slot);
                         self.emit_string_concat_with_lhs(lhs, rhs, &ty);
                         if !void_context {
-                            self.emit_op(0x59);
-                            if let Some(top) = self.stack.last() {
-                                self.push_stack(top.clone());
-                            }
+                            self.stack_dup_value(false);
                         }
                         self.emit_store(&ty, slot);
                         return ty;
                     }
                     if let Expr::IntLit(value, _) = rhs
-                        && (ty.is_int_like() || ty == JType::Boolean)
+                        && ty == JType::Int
                         && op != AssignOp::Assign
                     {
-                        // javac uses iinc for int +=/-= constant.
+                        // javac uses iinc/iinc_w only for int +=/-= constant.
                         if matches!(op, AssignOp::AddAssign | AssignOp::SubAssign) {
                             let delta = if op == AssignOp::AddAssign {
                                 *value
                             } else {
                                 value.wrapping_neg()
                             };
+                            if (-32768..=32767).contains(&delta)
+                                && (slot > 255 || !(-128..=127).contains(&delta))
+                            {
+                                if !void_context {
+                                    self.emit_load(&ty, slot);
+                                }
+                                self.emit_op(0xc4);
+                                self.flush_line();
+                                self.code.push(0x84);
+                                self.code.extend_from_slice(&slot.to_be_bytes());
+                                self.code.extend_from_slice(&(delta as i16).to_be_bytes());
+                                if !void_context {
+                                    self.emit_load(&ty, slot);
+                                }
+                                return ty;
+                            }
                             if (-128..=127).contains(&delta) {
                                 if !void_context {
                                     self.emit_load(&ty, slot);
@@ -5981,25 +8533,11 @@ impl<'a> MethodGen<'a> {
                         }
                     }
                     self.emit_load(&ty, slot);
-                    self.emit_compound_rhs(op, rhs);
-                    let op_bin = assign_to_binop(op);
-                    let promoted = if ty.is_int_like() {
-                        JType::Int
-                    } else {
-                        ty.clone()
-                    };
-                    self.emit_binary_opcode_for_type(op_bin, &promoted);
-                    self.convert_stack(&promoted, &ty);
+                    self.emit_compound_operation(op, &ty, rhs);
                     if void_context {
                         self.emit_store(&ty, slot);
                     } else {
-                        if ty.is_wide() {
-                            self.emit_op(0x5a);
-                            self.push_stack(VType::from_jtype(&ty));
-                        } else {
-                            self.emit_op(0x59);
-                            self.push_stack(VType::from_jtype(&ty));
-                        }
+                        self.stack_dup_value(ty.is_wide());
                         self.emit_store(&ty, slot);
                     }
                     return ty;
@@ -6010,58 +8548,57 @@ impl<'a> MethodGen<'a> {
                     } else {
                         field.owner.clone()
                     };
+                    let semantic_ty = if chain.is_empty() {
+                        self.semantic_field_type(None, &field)
+                    } else {
+                        self.semantic_field_type(Some(&Expr::This(0)), &field)
+                    };
                     if op == AssignOp::AddAssign
-                        && (is_string(&field.ty) || is_string(&self.expr_type(rhs)))
+                        && (is_string(&semantic_ty) || is_string(&self.expr_type(rhs)))
                     {
-                        if field.flags & ACC_STATIC != 0 {
-                            let index =
-                                self.pool
-                                    .fieldref(&owner, &field.name, &field.ty.descriptor());
-                            self.emit_u2(0xb2, index);
-                            self.push_stack(VType::from_jtype(&field.ty));
-                        } else if chain.is_empty() {
-                            self.emit_op(0x2a);
-                            self.push_stack(self.current_this_vtype());
-                            self.emit_op(0x59);
-                            if let Some(top) = self.stack.last() {
-                                self.push_stack(top.clone());
-                            }
-                            let index =
-                                self.pool
-                                    .fieldref(&owner, &field.name, &field.ty.descriptor());
-                            self.pop_stack();
-                            self.emit_u2(0xb4, index);
-                            self.push_stack(VType::from_jtype(&field.ty));
-                        } else {
-                            let _ = self.emit_load_this_at_chain(&chain);
-                            self.emit_op(0x59);
-                            if let Some(top) = self.stack.last() {
-                                self.push_stack(top.clone());
-                            }
-                            let index =
-                                self.pool
-                                    .fieldref(&owner, &field.name, &field.ty.descriptor());
-                            self.pop_stack();
-                            self.emit_u2(0xb4, index);
-                            self.push_stack(VType::from_jtype(&field.ty));
-                        }
-                        self.emit_string_concat_with_lhs(lhs, rhs, &field.ty);
-                        if !void_context {
-                            self.emit_op(0x5b);
-                            self.emit_op(0x5f);
-                        }
                         let index = self
                             .pool
                             .fieldref(&owner, &field.name, &field.ty.descriptor());
                         if field.flags & ACC_STATIC != 0 {
-                            self.pop_stack();
+                            self.emit_u2(0xb2, index);
+                            self.push_stack(VType::from_jtype(&field.ty));
+                            self.emit_string_concat_with_lhs(lhs, rhs, &semantic_ty);
+                            if !void_context {
+                                self.stack_dup_value(false);
+                            }
                             self.emit_u2(0xb3, index);
+                            self.pop_stack();
                         } else {
+                            let reload = self.expr_assigns_same_field(rhs, &field);
+                            if chain.is_empty() {
+                                self.emit_op(0x2a);
+                                self.push_stack(self.current_this_vtype());
+                                if reload {
+                                    self.emit_op(0x2a);
+                                    self.push_stack(self.current_this_vtype());
+                                } else {
+                                    self.stack_dup_value(false);
+                                }
+                            } else {
+                                let _ = self.emit_load_this_at_chain(&chain);
+                                if reload {
+                                    let _ = self.emit_load_this_at_chain(&chain);
+                                } else {
+                                    self.stack_dup_value(false);
+                                }
+                            }
                             self.pop_stack();
-                            self.pop_stack();
+                            self.emit_u2(0xb4, index);
+                            self.push_stack(VType::from_jtype(&field.ty));
+                            self.emit_string_concat_with_lhs(lhs, rhs, &semantic_ty);
+                            if !void_context {
+                                self.stack_dup_x1_value(false);
+                            }
                             self.emit_u2(0xb5, index);
+                            self.pop_stack();
+                            self.pop_stack();
                         }
-                        return field.ty;
+                        return semantic_ty;
                     }
                     return self.emit_field_assignment_chain(
                         field,
@@ -6084,113 +8621,179 @@ impl<'a> MethodGen<'a> {
                     self.emit_expr(array);
                     self.emit_expr_as(index, &JType::Int);
                     self.emit_expr_as(rhs, &element);
+                    if !void_context {
+                        self.stack_dup_array_value(element.is_wide());
+                    }
+                    for _ in 0..3 {
+                        self.pop_stack();
+                    }
+                    self.emit_op(array_store_opcode(&element));
+                    return element;
+                }
+                if element.is_reference() && unboxed_type(&element).is_some() {
+                    self.push_scope();
+                    let array_slot = self.allocate_slot(1);
+                    let start = self.code.len() as u32;
+                    self.declare_local("", array_ty.clone(), array_slot, start);
+                    self.emit_expr(array);
+                    self.emit_store(&array_ty, array_slot);
+                    let index_const = self.eval_const_int(index).is_some();
+                    let index_slot = if index_const {
+                        None
+                    } else {
+                        let slot = self.allocate_slot(1);
+                        let start = self.code.len() as u32;
+                        self.declare_local("", JType::Int, slot, start);
+                        self.emit_expr_as(index, &JType::Int);
+                        self.emit_store(&JType::Int, slot);
+                        Some(slot)
+                    };
+                    self.emit_load(&array_ty, array_slot);
+                    if let Some(slot) = index_slot {
+                        self.emit_load(&JType::Int, slot);
+                    } else {
+                        self.emit_expr_as(index, &JType::Int);
+                    }
+                    self.emit_load(&array_ty, array_slot);
+                    if let Some(slot) = index_slot {
+                        self.emit_load(&JType::Int, slot);
+                    } else {
+                        self.emit_expr_as(index, &JType::Int);
+                    }
+                    self.pop_stack();
+                    self.pop_stack();
+                    self.emit_op(array_load_opcode(&element));
+                    self.push_stack(VType::from_jtype(&element));
+                    self.emit_compound_operation(op, &element, rhs);
+                    self.stack_dup_array_value(false);
                     self.pop_stack();
                     self.pop_stack();
                     self.pop_stack();
                     self.emit_op(array_store_opcode(&element));
+                    if void_context {
+                        self.pop_stack();
+                        self.emit_op(0x57);
+                    }
+                    self.pop_scope();
                     return element;
                 }
+                self.emit_expr(array);
+                self.emit_expr_as(index, &JType::Int);
+                self.emit_op(0x5c);
+                let idx_v = self.stack.last().cloned().unwrap_or(VType::Top);
+                let arr_v = self
+                    .stack
+                    .get(self.stack.len().saturating_sub(2))
+                    .cloned()
+                    .unwrap_or(VType::Top);
+                self.push_stack(arr_v);
+                self.push_stack(idx_v);
+                self.emit_op(array_load_opcode(&element));
+                self.pop_stack();
+                self.pop_stack();
+                self.push_stack(VType::from_jtype(&element));
+                self.emit_compound_operation(op, &element, rhs);
+                if !void_context {
+                    self.stack_dup_array_value(element.is_wide());
+                }
+                self.pop_stack();
+                self.pop_stack();
+                self.pop_stack();
+                self.emit_op(array_store_opcode(&element));
                 element
             }
-            Expr::Field { receiver, name, .. } => {
+            Expr::Field {
+                receiver,
+                name,
+                site_id,
+                ..
+            } => {
                 if let Expr::QualifiedSuper(target_name, _) = receiver.as_ref()
-                    && let Some((target_internal, lookup)) = self.qualified_super_parts(target_name)
-                    && let Some(field) = resolve_field_in_hierarchy(self.program, &lookup, name)
+                    && self.qualified_super_parts(target_name).is_some()
                 {
-                    let acode = if op == AssignOp::Assign {
-                        Some(3u8)
-                    } else {
-                        crate::program::access_assign_code(field.ty.clone(), op)
-                    };
-                    if let Some(acode) = acode {
-                        let key = (
-                            target_internal,
-                            field.owner.clone(),
-                            field.name.clone(),
-                            field.ty.descriptor(),
-                            acode,
-                        );
-                        if let Some(accessor) =
-                            self.program.qualified_super_accessors.get(&key).cloned()
-                        {
+                    if let Some(accessor) = self
+                        .program
+                        .qualified_super_accessors
+                        .get(site_id)
+                        .and_then(|list| list.first())
+                        .cloned()
+                    {
+                        if accessor.has_receiver {
                             self.emit_expr(receiver);
-                            if let Some(extra_ty) = accessor.params.get(1) {
-                                self.emit_expr_as(rhs, extra_ty);
-                            } else {
-                                self.emit_expr(rhs);
-                            }
-                            let methodref = self.pool.methodref(
-                                &accessor.acc_owner,
-                                &accessor.name,
-                                &accessor.descriptor,
-                            );
+                        } else {
+                            self.emit_expr(receiver);
                             self.pop_stack();
-                            self.pop_stack();
-                            self.emit_u2(0xb8, methodref);
-                            self.push_stack(VType::from_jtype(&accessor.return_ty));
-                            if void_context {
-                                if accessor.return_ty.is_wide() {
-                                    self.emit_op(0x58);
-                                } else {
-                                    self.emit_op(0x57);
-                                }
-                                self.pop_stack();
-                            }
-                            return field.ty;
+                            self.emit_op(0x57);
                         }
+                        let param_index = usize::from(accessor.has_receiver);
+                        if let Some(extra_ty) = accessor.params.get(param_index) {
+                            self.emit_expr_as(rhs, extra_ty);
+                        } else {
+                            self.emit_expr(rhs);
+                        }
+                        let methodref = self.pool.methodref(
+                            &accessor.acc_owner,
+                            &accessor.name,
+                            &accessor.descriptor,
+                        );
+                        for _ in 0..(param_index + 1) {
+                            self.pop_stack();
+                        }
+                        self.emit_u2(0xb8, methodref);
+                        if accessor.return_ty != JType::Void {
+                            self.push_stack(VType::from_jtype(&accessor.return_ty));
+                        }
+                        if void_context && accessor.return_ty != JType::Void {
+                            if accessor.return_ty.is_wide() {
+                                self.emit_op(0x58);
+                            } else {
+                                self.emit_op(0x57);
+                            }
+                            self.pop_stack();
+                        }
+                        return accessor.return_ty;
                     }
                 }
                 if let Some(field) = self.resolve_field_expr(receiver, name) {
                     let owner = self.field_site_owner(receiver, &field);
+                    let semantic_ty = self.semantic_field_type(Some(receiver), &field);
                     if op == AssignOp::AddAssign
-                        && (is_string(&field.ty) || is_string(&self.expr_type(rhs)))
+                        && (is_string(&semantic_ty) || is_string(&self.expr_type(rhs)))
                     {
+                        let index = self
+                            .pool
+                            .fieldref(&owner, &field.name, &field.ty.descriptor());
                         if field.flags & ACC_STATIC != 0 {
                             if self.receiver_class_name(receiver).is_none() {
                                 self.emit_expr_void(receiver);
                             }
-                            let index =
-                                self.pool
-                                    .fieldref(&owner, &field.name, &field.ty.descriptor());
-                            self.emit_u2(0xb2, index);
-                            self.push_stack(VType::from_jtype(&field.ty));
-                            self.emit_string_concat_with_lhs(lhs, rhs, &field.ty);
+                            self.emit_field_read_semantic(true, index, &field, &semantic_ty);
+                            self.emit_string_concat_with_lhs(lhs, rhs, &semantic_ty);
                             if !void_context {
-                                self.emit_op(0x59);
-                                if let Some(top) = self.stack.last() {
-                                    self.push_stack(top.clone());
-                                }
+                                self.stack_dup_value(false);
                             }
-                            let index =
-                                self.pool
-                                    .fieldref(&owner, &field.name, &field.ty.descriptor());
-                            self.pop_stack();
                             self.emit_u2(0xb3, index);
+                            self.pop_stack();
                         } else {
-                            self.emit_expr(receiver);
-                            self.emit_op(0x59);
-                            if let Some(top) = self.stack.last() {
-                                self.push_stack(top.clone());
+                            let reload = self.expr_assigns_same_field(rhs, &field);
+                            self.emit_expr_typed(receiver);
+                            if reload {
+                                self.emit_expr_typed(receiver);
+                            } else {
+                                self.stack_dup_value(false);
                             }
-                            let index =
-                                self.pool
-                                    .fieldref(&owner, &field.name, &field.ty.descriptor());
                             self.pop_stack();
                             self.emit_u2(0xb4, index);
                             self.push_stack(VType::from_jtype(&field.ty));
-                            self.emit_string_concat_with_lhs(lhs, rhs, &field.ty);
+                            self.emit_string_concat_with_lhs(lhs, rhs, &semantic_ty);
                             if !void_context {
-                                self.emit_op(0x5b);
-                                self.emit_op(0x5f);
+                                self.stack_dup_x1_value(false);
                             }
-                            let index =
-                                self.pool
-                                    .fieldref(&owner, &field.name, &field.ty.descriptor());
-                            self.pop_stack();
-                            self.pop_stack();
                             self.emit_u2(0xb5, index);
+                            self.pop_stack();
+                            self.pop_stack();
                         }
-                        return field.ty;
+                        return semantic_ty;
                     }
                     if field.flags & ACC_STATIC != 0 {
                         if self.receiver_class_name(receiver).is_none() {
@@ -6200,57 +8803,63 @@ impl<'a> MethodGen<'a> {
                     }
                     if op == AssignOp::Assign {
                         let descriptor = field.ty.descriptor();
-                        self.emit_expr(receiver);
-                        self.emit_expr_as(rhs, &field.ty);
+                        self.emit_expr_typed(receiver);
+                        self.emit_expr_as(rhs, &semantic_ty);
                         let index = self.pool.fieldref(&owner, &field.name, &descriptor);
                         if !void_context {
-                            let vtype = VType::from_jtype(&field.ty);
-                            self.emit_op(if field.ty.is_wide() { 0x5b } else { 0x5a });
-                            self.push_stack(vtype.clone());
-                            self.pop_stack();
-                            self.pop_stack();
-                            self.pop_stack();
-                            self.push_stack(vtype);
-                        } else {
-                            self.pop_stack();
-                            self.pop_stack();
+                            self.stack_dup_x1_value(semantic_ty.is_wide());
                         }
                         self.emit_u2(0xb5, index);
-                        return field.ty;
+                        self.pop_stack();
+                        self.pop_stack();
+                        return semantic_ty;
                     }
                     // Compound field assignment: receiver.field op= rhs
-                    let descriptor = field.ty.descriptor();
-                    let index = self.pool.fieldref(&owner, &field.name, &descriptor);
                     let receiver_ty = self.expr_type(receiver);
-                    self.emit_expr_as(receiver, &receiver_ty);
-                    self.emit_op(0x59);
-                    if let Some(top) = self.stack.last() {
-                        self.push_stack(top.clone());
-                    }
-                    self.pop_stack();
-                    self.emit_u2(0xb4, index);
-                    self.push_stack(VType::from_jtype(&field.ty));
-                    self.emit_compound_rhs(op, rhs);
-                    let bin = assign_to_binop(op);
-                    let promoted = if field.ty.is_int_like() {
-                        JType::Int
+                    let boxed = semantic_ty.is_reference() && unboxed_type(&semantic_ty).is_some();
+                    let spill_receiver = boxed && !Self::is_simple_field_receiver(receiver);
+                    let reload = boxed || self.expr_assigns_same_field(rhs, &field);
+                    let recv_slot = if spill_receiver {
+                        self.push_scope();
+                        let slot = self.allocate_slot(receiver_ty.slots());
+                        let start = self.code.len() as u32;
+                        self.declare_local("", receiver_ty.clone(), slot, start);
+                        self.emit_expr_as(receiver, &receiver_ty);
+                        self.emit_store(&receiver_ty, slot);
+                        Some(slot)
                     } else {
-                        field.ty.clone()
+                        None
                     };
-                    self.emit_binary_opcode_for_type(bin, &promoted);
-                    self.convert_stack(&promoted, &field.ty);
-                    if !void_context {
-                        if field.ty.is_wide() {
-                            self.emit_op(0x5c);
+                    if let Some(slot) = recv_slot {
+                        self.emit_load(&receiver_ty, slot);
+                        self.emit_load(&receiver_ty, slot);
+                    } else {
+                        self.emit_expr_typed(receiver);
+                        if reload {
+                            self.emit_expr_typed(receiver);
                         } else {
-                            self.emit_op(0x5b);
+                            self.stack_dup_value(false);
                         }
                     }
+                    self.pop_stack();
+                    let descriptor = field.ty.descriptor();
                     let index = self.pool.fieldref(&owner, &field.name, &descriptor);
-                    self.pop_stack();
-                    self.pop_stack();
+                    self.emit_field_read_semantic(false, index, &field, &semantic_ty);
+                    self.emit_compound_operation(op, &semantic_ty, rhs);
+                    if !void_context || recv_slot.is_some() {
+                        self.stack_dup_x1_value(semantic_ty.is_wide());
+                    }
                     self.emit_u2(0xb5, index);
-                    return field.ty;
+                    self.pop_stack();
+                    self.pop_stack();
+                    if void_context && recv_slot.is_some() {
+                        self.pop_stack();
+                        self.emit_op(if semantic_ty.is_wide() { 0x58 } else { 0x57 });
+                    }
+                    if recv_slot.is_some() {
+                        self.pop_scope();
+                    }
+                    return semantic_ty;
                 }
                 JType::Int
             }
@@ -6258,31 +8867,47 @@ impl<'a> MethodGen<'a> {
         }
     }
 
-    #[allow(dead_code)]
-    fn preserve_field_assignment_value(
-        &mut self,
-        ty: &JType,
-        receiver_on_stack: bool,
-        void_context: bool,
-    ) {
-        if void_context {
-            return;
-        }
-        let vtype = VType::from_jtype(ty);
-        let wide = ty.is_wide();
-        if receiver_on_stack {
-            // Stack is [..., receiver, value]; dup_x1/dup2_x1 leaves a copy of
-            // value beneath receiver for the subsequent putfield.
-            self.emit_op(if wide { 0x5b } else { 0x5a });
-            self.push_stack(vtype.clone());
-            self.pop_stack();
-            self.pop_stack();
-            self.pop_stack();
-            self.push_stack(vtype);
-        } else {
-            self.emit_op(if wide { 0x5c } else { 0x59 });
-            self.push_stack(vtype.clone());
-            self.pop_stack();
+    fn expr_assigns_same_field(&self, expr: &Expr, field: &FieldInfo) -> bool {
+        let same_lhs = |lhs: &Expr| -> bool {
+            match lhs {
+                Expr::Name(name, _) => {
+                    if self.active_local(name).is_some() {
+                        false
+                    } else {
+                        self.lookup_field_chain(name)
+                            .is_some_and(|(f, _)| f.name == field.name && f.owner == field.owner)
+                    }
+                }
+                Expr::Field { receiver, name, .. } => self
+                    .resolve_field_expr(receiver, name)
+                    .is_some_and(|f| f.name == field.name && f.owner == field.owner),
+                _ => false,
+            }
+        };
+        let walk = |expr: &Expr| -> bool { self.expr_assigns_same_field(expr, field) };
+        match expr {
+            Expr::Assign { lhs, rhs, .. } => same_lhs(lhs) || walk(lhs) || walk(rhs),
+            Expr::Unary { expr, .. } | Expr::Cast { expr, .. } => walk(expr),
+            Expr::Binary { lhs, rhs, .. } => walk(lhs) || walk(rhs),
+            Expr::Ternary {
+                cond,
+                then_expr,
+                else_expr,
+                ..
+            } => walk(cond) || walk(then_expr) || walk(else_expr),
+            Expr::Call { callee, args, .. } => walk(callee) || args.iter().any(walk),
+            Expr::Field { receiver, .. } => walk(receiver),
+            Expr::New { receiver, args, .. } => {
+                receiver.as_deref().is_some_and(walk) || args.iter().any(walk)
+            }
+            Expr::NewArray { dims, init, .. } => {
+                dims.iter().flatten().any(walk)
+                    || init.as_ref().is_some_and(|items| items.iter().any(walk))
+            }
+            Expr::ArrayAccess { array, index, .. } => walk(array) || walk(index),
+            Expr::ArrayInit { elements, .. } => elements.iter().any(walk),
+            Expr::Instanceof { value, .. } => walk(value),
+            _ => false,
         }
     }
 
@@ -6299,48 +8924,41 @@ impl<'a> MethodGen<'a> {
             return self.emit_field_assignment(field, owner, op, rhs, void_context);
         }
         let descriptor = field.ty.descriptor();
-        let index = self.pool.fieldref(&owner, &field.name, &descriptor);
         if field.flags & ACC_STATIC != 0 {
             return self.emit_field_assignment(field, owner, op, rhs, void_context);
         }
+        let semantic_ty = self.semantic_field_type(Some(&Expr::This(0)), &field);
         if op == AssignOp::Assign {
             let _ = self.emit_load_this_at_chain(chain);
-            self.emit_expr_as(rhs, &field.ty);
+            self.emit_expr_as(rhs, &semantic_ty);
+            let index = self.pool.fieldref(&owner, &field.name, &descriptor);
             if !void_context {
-                let vtype = VType::from_jtype(&field.ty);
-                self.emit_op(if field.ty.is_wide() { 0x5b } else { 0x5a });
-                self.push_stack(vtype.clone());
-                self.pop_stack();
-                self.pop_stack();
-                self.pop_stack();
-                self.push_stack(vtype);
-            } else {
-                self.pop_stack();
-                self.pop_stack();
+                self.stack_dup_x1_value(semantic_ty.is_wide());
             }
             self.emit_u2(0xb5, index);
+            self.pop_stack();
+            self.pop_stack();
         } else {
+            let index = self.pool.fieldref(&owner, &field.name, &descriptor);
+            let boxed = semantic_ty.is_reference() && unboxed_type(&semantic_ty).is_some();
+            let reload = boxed || self.expr_assigns_same_field(rhs, &field);
             let _ = self.emit_load_this_at_chain(chain);
-            self.emit_op(0x59);
-            self.push_stack(VType::Object(owner.clone()));
-            self.pop_stack();
-            self.pop_stack();
-            self.emit_u2(0xb4, index);
-            self.push_stack(VType::from_jtype(&field.ty));
-            self.emit_compound_rhs(op, rhs);
-            let bin = assign_to_binop(op);
-            let promoted = if field.ty.is_int_like() {
-                JType::Int
+            if reload {
+                let _ = self.emit_load_this_at_chain(chain);
             } else {
-                field.ty.clone()
-            };
-            self.emit_binary_opcode_for_type(bin, &promoted);
-            self.convert_stack(&promoted, &field.ty);
+                self.stack_dup_value(false);
+            }
             self.pop_stack();
-            self.pop_stack();
+            self.emit_field_read_semantic(false, index, &field, &semantic_ty);
+            self.emit_compound_operation(op, &semantic_ty, rhs);
+            if !void_context {
+                self.stack_dup_x1_value(semantic_ty.is_wide());
+            }
             self.emit_u2(0xb5, index);
+            self.pop_stack();
+            self.pop_stack();
         }
-        field.ty
+        semantic_ty
     }
 
     fn emit_field_assignment(
@@ -6352,89 +8970,173 @@ impl<'a> MethodGen<'a> {
         void_context: bool,
     ) -> JType {
         let descriptor = field.ty.descriptor();
+        let semantic_ty = self.semantic_field_type(None, &field);
         if field.flags & ACC_STATIC != 0 {
             if op == AssignOp::Assign {
-                self.emit_expr_as(rhs, &field.ty);
+                self.emit_expr_as(rhs, &semantic_ty);
                 let index = self.pool.fieldref(&owner, &field.name, &descriptor);
                 if !void_context {
-                    let vtype = VType::from_jtype(&field.ty);
-                    self.emit_op(if field.ty.is_wide() { 0x5c } else { 0x59 });
-                    self.push_stack(vtype);
+                    self.stack_dup_value(semantic_ty.is_wide());
                 }
-                self.pop_stack();
                 self.emit_u2(0xb3, index);
+                self.pop_stack();
             } else {
                 let index = self.pool.fieldref(&owner, &field.name, &descriptor);
-                self.emit_u2(0xb2, index);
-                self.push_stack(VType::from_jtype(&field.ty));
-                self.emit_compound_rhs(op, rhs);
-                let bin = assign_to_binop(op);
-                let promoted = if field.ty.is_int_like() {
-                    JType::Int
-                } else {
-                    field.ty.clone()
-                };
-                self.emit_binary_opcode_for_type(bin, &promoted);
-                self.convert_stack(&promoted, &field.ty);
-                let index = self.pool.fieldref(&owner, &field.name, &descriptor);
-                self.pop_stack();
+                self.emit_field_read_semantic(true, index, &field, &semantic_ty);
+                self.emit_compound_operation(op, &semantic_ty, rhs);
+                if !void_context {
+                    self.stack_dup_value(semantic_ty.is_wide());
+                }
                 self.emit_u2(0xb3, index);
+                self.pop_stack();
             }
-            return field.ty;
+            return semantic_ty;
         }
         // Instance field via implicit this (Name expression).
         if op == AssignOp::Assign {
             self.emit_op(0x2a);
             self.push_stack(self.current_this_vtype());
-            self.emit_expr_as(rhs, &field.ty);
+            self.emit_expr_as(rhs, &semantic_ty);
             let index = self.pool.fieldref(&owner, &field.name, &descriptor);
             if !void_context {
-                let vtype = VType::from_jtype(&field.ty);
-                self.emit_op(if field.ty.is_wide() { 0x5b } else { 0x5a });
-                self.push_stack(vtype.clone());
-                self.pop_stack();
-                self.pop_stack();
-                self.pop_stack();
-                self.push_stack(vtype);
-            } else {
-                self.pop_stack();
-                self.pop_stack();
+                self.stack_dup_x1_value(semantic_ty.is_wide());
             }
             self.emit_u2(0xb5, index);
+            self.pop_stack();
+            self.pop_stack();
         } else {
             let index = self.pool.fieldref(&owner, &field.name, &descriptor);
+            let boxed = semantic_ty.is_reference() && unboxed_type(&semantic_ty).is_some();
+            let reload = boxed || self.expr_assigns_same_field(rhs, &field);
             self.emit_op(0x2a);
             self.push_stack(self.current_this_vtype());
-            self.emit_op(0x59);
-            self.push_stack(VType::Object(self.class.internal_name.clone()));
-            self.pop_stack();
-            self.emit_u2(0xb4, index);
-            self.push_stack(VType::from_jtype(&field.ty));
-            self.emit_compound_rhs(op, rhs);
-            let bin = assign_to_binop(op);
-            let promoted = if field.ty.is_int_like() {
-                JType::Int
+            if reload {
+                self.emit_op(0x2a);
+                self.push_stack(self.current_this_vtype());
             } else {
-                field.ty.clone()
-            };
-            self.emit_binary_opcode_for_type(bin, &promoted);
-            self.convert_stack(&promoted, &field.ty);
+                self.stack_dup_value(false);
+            }
             self.pop_stack();
-            self.pop_stack();
+            self.emit_field_read_semantic(false, index, &field, &semantic_ty);
+            self.emit_compound_operation(op, &semantic_ty, rhs);
+            if !void_context {
+                self.stack_dup_x1_value(semantic_ty.is_wide());
+            }
             self.emit_u2(0xb5, index);
+            self.pop_stack();
+            self.pop_stack();
         }
-        field.ty
+        semantic_ty
+    }
+
+    fn signature_polymorphic_target(
+        &self,
+        callee: &Expr,
+        _args: &[Expr],
+    ) -> Option<(String, String)> {
+        let Expr::Field { receiver, name, .. } = callee else {
+            return None;
+        };
+        let owner = self.expr_type(receiver).class_name()?.to_string();
+        let method_handle = "java/lang/invoke/MethodHandle";
+        let var_handle = "java/lang/invoke/VarHandle";
+        let base = if owner == method_handle
+            || self.program.is_assignable(
+                &JType::Object(owner.clone()),
+                &JType::Object(method_handle.into()),
+            ) {
+            method_handle
+        } else if owner == var_handle
+            || self.program.is_assignable(
+                &JType::Object(owner.clone()),
+                &JType::Object(var_handle.into()),
+            )
+        {
+            var_handle
+        } else {
+            return None;
+        };
+        if base == method_handle && name == "invokeWithArguments" {
+            return None;
+        }
+        let is_poly = crate::jdk_lookup::methods_named(base, name)
+            .any(|sig| sig.is_varargs && !sig.is_static && sig.params == "[Ljava/lang/Object;");
+        if !is_poly {
+            return None;
+        }
+        Some((base.to_string(), name.clone()))
+    }
+
+    fn emit_sigpoly_call(
+        &mut self,
+        callee: &Expr,
+        args: &[Expr],
+        line: u32,
+        owner: &str,
+        name: &str,
+        return_ty: &JType,
+    ) -> JType {
+        let Expr::Field { receiver, .. } = callee else {
+            return JType::Object("java/lang/Object".into());
+        };
+        self.emit_expr(receiver);
+        let mut arg_types = Vec::with_capacity(args.len());
+        for arg in args {
+            let ty = if matches!(arg, Expr::NullLit(_)) {
+                JType::Object("java/lang/Void".into())
+            } else {
+                self.expr_type(arg)
+            };
+            self.emit_expr(arg);
+            arg_types.push(ty);
+        }
+        let mut descriptor = String::from("(");
+        for ty in &arg_types {
+            descriptor.push_str(&ty.descriptor());
+        }
+        descriptor.push(')');
+        descriptor.push_str(&return_ty.descriptor());
+        let methodref = self.pool.methodref(owner, name, &descriptor);
+        for _ in 0..=args.len() {
+            self.pop_stack();
+        }
+        self.set_line(line);
+        self.emit_u2(0xb6, methodref);
+        if *return_ty != JType::Void {
+            self.push_stack(VType::from_jtype(return_ty));
+        }
+        return_ty.clone()
     }
 
     fn emit_call(&mut self, callee: &Expr, args: &[Expr], line: u32) -> JType {
+        self.emit_call_ctx(callee, args, line, None)
+    }
+
+    fn emit_call_ctx(
+        &mut self,
+        callee: &Expr,
+        args: &[Expr],
+        line: u32,
+        return_override: Option<JType>,
+    ) -> JType {
+        if let Some((owner, name)) = self.signature_polymorphic_target(callee, args) {
+            let return_ty =
+                return_override.unwrap_or_else(|| JType::Object("java/lang/Object".into()));
+            return self.emit_sigpoly_call(callee, args, line, &owner, &name, &return_ty);
+        }
         // Constructor chaining super(...)/this(...) is handled in constructors;
         // if encountered elsewhere, compile as a no-op void call.
         if let Expr::Super(_) | Expr::This(_) = callee {
             return JType::Void;
         }
-        if let Expr::Field { receiver, name, .. } = callee
+        if let Expr::Field {
+            receiver,
+            name,
+            site_id,
+            ..
+        } = callee
             && let Expr::QualifiedSuper(target_name, _) = receiver.as_ref()
-            && let Some((target_internal, lookup)) = self.qualified_super_parts(target_name)
+            && let Some((_, lookup)) = self.qualified_super_parts(target_name)
         {
             let arg_types: Vec<JType> = args.iter().map(|arg| self.expr_type(arg)).collect();
             let info = self
@@ -6442,15 +9144,20 @@ impl<'a> MethodGen<'a> {
                 .resolve_method(&lookup, name, &arg_types)
                 .or_else(|| external_method_info(self.program, &lookup, name, &arg_types, false));
             if let Some(info) = info {
-                let key = (
-                    target_internal.clone(),
-                    info.owner.clone(),
-                    name.clone(),
-                    info.descriptor.clone(),
-                    1u8,
-                );
-                if let Some(accessor) = self.program.qualified_super_accessors.get(&key).cloned() {
-                    self.emit_expr(receiver);
+                if let Some(accessor) = self
+                    .program
+                    .qualified_super_accessors
+                    .get(site_id)
+                    .and_then(|list| list.first())
+                    .cloned()
+                {
+                    if accessor.has_receiver {
+                        self.emit_expr(receiver);
+                    } else {
+                        self.emit_expr(receiver);
+                        self.pop_stack();
+                        self.emit_op(0x57);
+                    }
                     self.emit_arguments(args, Some(&info.params));
                     self.set_line(line);
                     let methodref = self.pool.methodref(
@@ -6458,7 +9165,8 @@ impl<'a> MethodGen<'a> {
                         &accessor.name,
                         &accessor.descriptor,
                     );
-                    for _ in 0..args.len() + 1 {
+                    let pop_count = args.len() + usize::from(accessor.has_receiver);
+                    for _ in 0..pop_count {
                         self.pop_stack();
                     }
                     self.emit_u2(0xb8, methodref);
@@ -6491,88 +9199,57 @@ impl<'a> MethodGen<'a> {
                     }
                 }
                 Expr::Field { receiver, .. } if kind != CallKind::Static => {
-                    self.emit_expr(receiver);
+                    let receiver_semantic = self.expr_type(receiver);
+                    self.emit_expr_typed(receiver);
+                    if let JType::Object(owner_name) = JType::Object(info.owner.clone()) {
+                        if receiver_semantic != JType::Object(owner_name.clone())
+                            && receiver_semantic.is_reference()
+                            && !self
+                                .program
+                                .is_assignable(&receiver_semantic, &JType::Object(owner_name))
+                        {
+                            self.convert_stack_line(
+                                &receiver_semantic,
+                                &JType::Object(info.owner.clone()),
+                                Some(line),
+                            );
+                        }
+                    }
                 }
                 Expr::Field { receiver, .. } if self.receiver_class_name(receiver).is_none() => {
                     self.emit_expr_void(receiver);
                 }
                 _ => {}
             }
-            if pack_varargs {
-                let fixed = info.params.len() - 1;
-                let fixed_count = fixed.min(args.len());
-                let fixed_params: Vec<JType> = info.params[..fixed].to_vec();
-                self.emit_arguments(&args[..fixed_count], Some(&fixed_params[..fixed_count]));
-                let mut element = match info.params.last() {
-                    Some(JType::Array(element)) => (**element).clone(),
-                    _ => JType::Object("java/lang/Object".into()),
+            let explicit_type_args: &[JType] = match callee {
+                Expr::Field { type_args, .. } => type_args,
+                _ => &[],
+            };
+            let expected = self.expected_gtype.take();
+            let generic = self.compute_call_generic_cached(callee, args, &info, expected.as_ref());
+            let generic_element = generic.param_gtypes.last().and_then(|param| match param {
+                GType::Array(element) => Some(element.erase(&generic.bounds)),
+                _ => None,
+            });
+            {
+                let call_params: Vec<JType> = generic
+                    .param_gtypes
+                    .iter()
+                    .map(|param| param.erase(&generic.bounds))
+                    .collect();
+                let params_for_args = if call_params.len() == info.params.len() {
+                    Some(call_params.as_slice())
+                } else {
+                    Some(info.params.as_slice())
                 };
-                let extra = &args[fixed_count..];
-                let explicit_type_args: &[JType] = match callee {
-                    Expr::Field { type_args, .. } => type_args,
-                    _ => &[],
-                };
-                if matches!(&element, JType::Object(name) if name == "java/lang/Object")
-                    && explicit_type_args.len() == 1
-                    && explicit_type_args[0].is_reference()
-                {
-                    element = explicit_type_args[0].clone();
-                }
-                if info.varargs_generic
-                    && matches!(&element, JType::Object(name) if name == "java/lang/Object")
-                    && !extra.is_empty()
-                {
-                    let mut common: Option<JType> = None;
-                    for arg in extra {
-                        let ty = self.expr_type(arg);
-                        if matches!(ty, JType::Null) {
-                            continue;
-                        }
-                        let ty = box_if_primitive(&ty);
-                        if !ty.is_reference() {
-                            common = None;
-                            break;
-                        }
-                        common = Some(match common {
-                            None => ty,
-                            Some(current) => {
-                                if self.program.is_assignable(&ty, &current) {
-                                    current
-                                } else if self.program.is_assignable(&current, &ty) {
-                                    ty
-                                } else {
-                                    JType::Object("java/lang/Object".into())
-                                }
-                            }
-                        });
-                    }
-                    if let Some(common) = common {
-                        let use_common = match &common {
-                            JType::Object(name) => name != "java/lang/Object",
-                            JType::Array(_) => true,
-                            _ => false,
-                        };
-                        if use_common {
-                            element = common;
-                        }
-                    }
-                }
-                self.emit_int(extra.len() as i32);
-                self.emit_new_array(&element);
-                let array_ty = JType::Array(Box::new(element.clone()));
-                let array_vtype = VType::from_jtype(&array_ty);
-                for (index, arg) in extra.iter().enumerate() {
-                    self.emit_op(0x59);
-                    self.push_stack(array_vtype.clone());
-                    self.emit_int(index as i32);
-                    self.emit_expr_as(arg, &element);
-                    self.pop_stack();
-                    self.pop_stack();
-                    self.pop_stack();
-                    self.emit_op(array_store_opcode(&element));
-                }
-            } else {
-                self.emit_arguments(args, Some(&info.params));
+                self.emit_invocation_args(
+                    args,
+                    params_for_args,
+                    pack_varargs,
+                    info.varargs_generic,
+                    explicit_type_args,
+                    generic_element,
+                );
             }
             let owner = self.call_site_owner(callee, &info);
             let interface_owner = self
@@ -6634,10 +9311,11 @@ impl<'a> MethodGen<'a> {
                 let class_index = self.pool.class(&info.return_ty.descriptor());
                 self.emit_u2(0xc0, class_index);
             }
-            if info.return_ty != JType::Void {
-                self.push_stack(VType::from_jtype(&info.return_ty));
+            let result_ty = info.return_ty.clone();
+            if result_ty != JType::Void {
+                self.push_stack(VType::from_jtype(&result_ty));
             }
-            info.return_ty
+            result_ty
         } else {
             // Unknown method: emit arguments as side effects and return void.
             for arg in args {
@@ -6670,6 +9348,21 @@ impl<'a> MethodGen<'a> {
             self.convert_stack(from, to);
             return;
         }
+        if matches!(
+            from,
+            JType::Boolean
+                | JType::Byte
+                | JType::Short
+                | JType::Char
+                | JType::Int
+                | JType::Long
+                | JType::Float
+                | JType::Double
+        ) && to.is_reference()
+        {
+            self.convert_stack(from, to);
+            return;
+        }
         if to.is_int_like() && matches!(from, JType::Long | JType::Float | JType::Double) {
             let opcode = match from {
                 JType::Long => 0x88,
@@ -6698,6 +9391,77 @@ impl<'a> MethodGen<'a> {
             && matches!(to, JType::Long | JType::Float | JType::Double)
         {
             self.convert_stack(from, to);
+            return;
+        }
+        if !to.is_reference() && from.is_reference() && *to != JType::Void {
+            if let JType::Object(source_name) = from
+                && let Some(source_prim) = unboxed_type(from)
+            {
+                let (method, descriptor) = match source_prim {
+                    JType::Boolean => ("booleanValue", "()Z"),
+                    JType::Byte => ("byteValue", "()B"),
+                    JType::Short => ("shortValue", "()S"),
+                    JType::Char => ("charValue", "()C"),
+                    JType::Int => ("intValue", "()I"),
+                    JType::Long => ("longValue", "()J"),
+                    JType::Float => ("floatValue", "()F"),
+                    JType::Double => ("doubleValue", "()D"),
+                    _ => return,
+                };
+                let methodref = self.pool.methodref(source_name, method, descriptor);
+                self.pop_stack();
+                self.emit_u2(0xb6, methodref);
+                self.push_stack(VType::from_jtype(&source_prim));
+                if source_prim != *to {
+                    self.convert_stack(&source_prim, to);
+                }
+                return;
+            }
+            let wrapper = match to {
+                JType::Boolean => "java/lang/Boolean",
+                JType::Byte => "java/lang/Byte",
+                JType::Short => "java/lang/Short",
+                JType::Char => "java/lang/Character",
+                JType::Int => "java/lang/Integer",
+                JType::Long => "java/lang/Long",
+                JType::Float => "java/lang/Float",
+                JType::Double => "java/lang/Double",
+                _ => return,
+            };
+            let primitive = match to {
+                JType::Boolean => JType::Boolean,
+                JType::Byte => JType::Byte,
+                JType::Short => JType::Short,
+                JType::Char => JType::Char,
+                JType::Int => JType::Int,
+                JType::Long => JType::Long,
+                JType::Float => JType::Float,
+                JType::Double => JType::Double,
+                _ => return,
+            };
+            let (method, descriptor) = match to {
+                JType::Boolean => ("booleanValue", "()Z"),
+                JType::Byte => ("byteValue", "()B"),
+                JType::Short => ("shortValue", "()S"),
+                JType::Char => ("charValue", "()C"),
+                JType::Int => ("intValue", "()I"),
+                JType::Long => ("longValue", "()J"),
+                JType::Float => ("floatValue", "()F"),
+                JType::Double => ("doubleValue", "()D"),
+                _ => return,
+            };
+            let class_index = self.pool.class(wrapper);
+            self.emit_u2(0xc0, class_index); // checkcast before unboxing
+            if let Some(top) = self.stack.last_mut() {
+                *top = VType::Object(wrapper.to_string());
+            }
+            let methodref = self.pool.methodref(wrapper, method, descriptor);
+            self.pop_stack();
+            self.emit_u2(0xb6, methodref);
+            self.push_stack(VType::from_jtype(&primitive));
+            if primitive != *to {
+                self.convert_stack(&primitive, to);
+            }
             return;
         }
         if to.is_reference() && from.is_reference() && from != to {
@@ -6829,8 +9593,7 @@ impl<'a> MethodGen<'a> {
             }
             _ => {}
         }
-        let ty = self.expr_type(expr);
-        self.emit_expr(expr);
+        let ty = self.emit_expr(expr);
         self.convert_stack(&ty, &JType::Boolean);
         self.pop_stack();
         self.emit_branch(0x99, target); // ifeq
@@ -6933,8 +9696,7 @@ impl<'a> MethodGen<'a> {
             }
             _ => {}
         }
-        let ty = self.expr_type(expr);
-        self.emit_expr(expr);
+        let ty = self.emit_expr(expr);
         self.convert_stack(&ty, &JType::Boolean);
         self.pop_stack();
         self.emit_branch(0x9a, target); // ifne
@@ -6951,7 +9713,13 @@ impl<'a> MethodGen<'a> {
         let lhs_ty = self.expr_type(lhs);
         let rhs_ty = self.expr_type(rhs);
         // Reference equality / null checks.
-        if matches!(op, BinOp::Eq | BinOp::Ne) && (lhs_ty.is_reference() || rhs_ty.is_reference()) {
+        let lhs_ref = lhs_ty.is_reference();
+        let rhs_ref = rhs_ty.is_reference();
+        if matches!(op, BinOp::Eq | BinOp::Ne)
+            && ((lhs_ref && rhs_ref)
+                || (lhs_ref && matches!(rhs, Expr::NullLit(_)))
+                || (rhs_ref && matches!(lhs, Expr::NullLit(_))))
+        {
             if matches!(rhs, Expr::NullLit(_)) || matches!(lhs, Expr::NullLit(_)) {
                 let (value, is_lhs_null) = if matches!(rhs, Expr::NullLit(_)) {
                     (lhs, false)
@@ -6959,7 +9727,12 @@ impl<'a> MethodGen<'a> {
                     (rhs, true)
                 };
                 let _ = is_lhs_null;
+                let saved_raw = self.raw_field_access;
+                if self.concat_part_type(value).1 {
+                    self.raw_field_access = true;
+                }
                 self.emit_expr(value);
+                self.raw_field_access = saved_raw;
                 self.pop_stack();
                 let true_opcode = if op == BinOp::Eq { 0xc6 } else { 0xc7 }; // ifnull / ifnonnull
                 let false_opcode = if op == BinOp::Eq { 0xc7 } else { 0xc6 };
@@ -6971,8 +9744,17 @@ impl<'a> MethodGen<'a> {
                 self.emit_branch(opcode, target);
                 return;
             }
+            let saved_raw = self.raw_field_access;
+            if self.concat_part_type(lhs).1 {
+                self.raw_field_access = true;
+            }
             self.emit_expr(lhs);
+            self.raw_field_access = saved_raw;
+            if self.concat_part_type(rhs).1 {
+                self.raw_field_access = true;
+            }
             self.emit_expr(rhs);
+            self.raw_field_access = saved_raw;
             self.pop_stack();
             self.pop_stack();
             let opcode = match (op, jump_on_true) {
@@ -6982,7 +9764,17 @@ impl<'a> MethodGen<'a> {
             self.emit_branch(opcode, target);
             return;
         }
-        let operand_ty = numeric_promote(&lhs_ty, &rhs_ty);
+        let lhs_num = if lhs_ty.is_reference() {
+            unboxed_type(&lhs_ty).unwrap_or_else(|| lhs_ty.clone())
+        } else {
+            lhs_ty.clone()
+        };
+        let rhs_num = if rhs_ty.is_reference() {
+            unboxed_type(&rhs_ty).unwrap_or_else(|| rhs_ty.clone())
+        } else {
+            rhs_ty.clone()
+        };
+        let operand_ty = numeric_promote(&lhs_num, &rhs_num);
         if matches!(operand_ty, JType::Long | JType::Float | JType::Double) {
             self.emit_expr_as(lhs, &operand_ty);
             self.emit_expr_as(rhs, &operand_ty);
@@ -7007,7 +9799,7 @@ impl<'a> MethodGen<'a> {
         let lhs_zero = matches!(lhs, Expr::IntLit(0, _));
         let rhs_zero = matches!(rhs, Expr::IntLit(0, _));
         if lhs_zero && !rhs_zero {
-            self.emit_expr(rhs);
+            self.emit_expr_as(rhs, &operand_ty);
             self.pop_stack();
             let swapped = swap_comparison(op);
             let branch = single_branch_opcode(swapped, jump_on_true);
@@ -7015,14 +9807,14 @@ impl<'a> MethodGen<'a> {
             return;
         }
         if rhs_zero && !lhs_zero {
-            self.emit_expr(lhs);
+            self.emit_expr_as(lhs, &operand_ty);
             self.pop_stack();
             let branch = single_branch_opcode(op, jump_on_true);
             self.emit_branch(branch, target);
             return;
         }
-        self.emit_expr(lhs);
-        self.emit_expr(rhs);
+        self.emit_expr_as(lhs, &operand_ty);
+        self.emit_expr_as(rhs, &operand_ty);
         self.pop_stack();
         self.pop_stack();
         let opcode = match (op, jump_on_true) {
@@ -7072,19 +9864,42 @@ impl<'a> MethodGen<'a> {
     }
 
     fn emit_stmt(&mut self, statement: &Stmt) {
+        self.call_generic_cache.borrow_mut().clear();
+        let suppress_line = self.suppress_next_line;
+        self.suppress_next_line = false;
         match statement {
             Stmt::Block(block) => self.emit_block(block),
             Stmt::LocalVar {
                 ty,
+                gtype_sig,
                 declarations,
                 line,
                 flags,
             } => {
+                let base_gtype = if is_var_type(ty) {
+                    None
+                } else {
+                    Some(
+                        gtype_sig
+                            .as_deref()
+                            .map(parse_type_signature)
+                            .unwrap_or_else(|| GType::from_jtype(ty)),
+                    )
+                };
                 for declaration in declarations {
                     let mut declaration_ty = ty.clone();
                     for _ in 0..declaration.dims {
                         declaration_ty = JType::Array(Box::new(declaration_ty));
                     }
+                    let mut declaration_gtype = base_gtype
+                        .clone()
+                        .map(|mut gty| {
+                            for _ in 0..declaration.dims {
+                                gty = GType::Array(Box::new(gty));
+                            }
+                            gty
+                        })
+                        .unwrap_or_else(|| GType::from_jtype(&declaration_ty));
                     if let Some(init) = &declaration.init {
                         let init_ty = self.expr_type(init);
                         let declared_ty = if is_var_type(ty) {
@@ -7092,6 +9907,9 @@ impl<'a> MethodGen<'a> {
                         } else {
                             declaration_ty.clone()
                         };
+                        if is_var_type(ty) {
+                            declaration_gtype = self.expr_gtype(init);
+                        }
                         let const_value = if *flags & 0x0010 != 0 {
                             self.eval_const(init)
                                 .and_then(|value| coerce_const(value, &init_ty, &declared_ty))
@@ -7104,6 +9922,7 @@ impl<'a> MethodGen<'a> {
                             if let Some(local) = self.locals.last_mut() {
                                 local.const_value = const_value;
                                 local.is_constant = true;
+                                local.gty = declaration_gtype;
                             }
                             continue;
                         }
@@ -7111,17 +9930,30 @@ impl<'a> MethodGen<'a> {
                         let slot = self.allocate_slot(declared_ty.slots());
                         self.declare_local(&declaration.name, declared_ty.clone(), slot, u32::MAX);
                         let local_index = self.locals.len() - 1;
-                        if is_var_type(ty) {
-                            self.emit_expr(init);
-                        } else {
+                        {
+                            let expected = if !is_var_type(ty) && matches!(init, Expr::Call { .. })
+                            {
+                                Some(declaration_gtype.clone())
+                            } else {
+                                None
+                            };
+                            let saved_expected = self.expected_gtype.clone();
+                            if let Some(expected) = expected {
+                                self.expected_gtype = Some(expected);
+                            }
                             self.emit_expr_as(init, &declared_ty);
+                            self.expected_gtype = saved_expected;
                         }
                         self.emit_store(&declared_ty, slot);
                         let start = self.code.len() as u32;
                         self.locals[local_index].start = start;
+                        self.locals[local_index].gty = declaration_gtype;
                     } else {
                         let slot = self.allocate_slot(declaration_ty.slots());
                         self.declare_local(&declaration.name, declaration_ty, slot, u32::MAX);
+                        if let Some(local) = self.locals.last_mut() {
+                            local.gty = declaration_gtype;
+                        }
                     }
                 }
             }
@@ -7208,6 +10040,9 @@ impl<'a> MethodGen<'a> {
                     }
                 } else {
                     self.place_label(else_label);
+                    if then_completes && self.reachable {
+                        self.suppress_next_line = true;
+                    }
                 }
             }
             Stmt::While { cond, body, line } => {
@@ -7223,11 +10058,12 @@ impl<'a> MethodGen<'a> {
                         continue_label: Some(head),
                         finalizer_depth: self.finalizers.len(),
                         scope_depth: self.scopes.len(),
+                        is_switch: false,
                     });
                     self.emit_stmt(body);
                     self.loops.pop();
                     if self.reachable {
-                        self.emit_goto(head);
+                        self.emit_goto_no_chain(head);
                     }
                 }
                 self.place_label(end);
@@ -7242,6 +10078,7 @@ impl<'a> MethodGen<'a> {
                     continue_label: Some(body_label),
                     finalizer_depth: self.finalizers.len(),
                     scope_depth: self.scopes.len(),
+                    is_switch: false,
                 });
                 self.emit_stmt(body);
                 self.loops.pop();
@@ -7277,16 +10114,17 @@ impl<'a> MethodGen<'a> {
                         continue_label: Some(update_label),
                         finalizer_depth: self.finalizers.len(),
                         scope_depth: self.scopes.len(),
+                        is_switch: false,
                     });
                     self.emit_stmt(body);
                     self.loops.pop();
+                    self.place_label(update_label);
                     if self.reachable {
-                        self.place_label(update_label);
                         for expr in update {
                             self.set_line(expr.line());
                             self.emit_expr_void(expr);
                         }
-                        self.emit_goto(head);
+                        self.emit_goto_no_chain(head);
                     }
                 }
                 self.place_label(end);
@@ -7295,6 +10133,7 @@ impl<'a> MethodGen<'a> {
             Stmt::EnhancedFor {
                 var_name,
                 var_ty,
+                gtype_sig,
                 iterable,
                 body,
                 line,
@@ -7302,8 +10141,9 @@ impl<'a> MethodGen<'a> {
                 let iter_ty = self.expr_type(iterable);
                 self.push_scope();
                 if let JType::Array(element) = iter_ty.clone() {
+                    let array_element = element.as_ref().clone();
                     let element_ty = if is_var_type(var_ty) {
-                        element.as_ref().clone()
+                        array_element.clone()
                     } else {
                         var_ty.clone()
                     };
@@ -7341,17 +10181,33 @@ impl<'a> MethodGen<'a> {
                     self.emit_load(&JType::Int, index_slot);
                     self.pop_stack();
                     self.pop_stack();
-                    self.emit_op(array_load_opcode(&element_ty));
-                    self.push_stack(VType::from_jtype(&element_ty));
+                    self.emit_op(array_load_opcode(&array_element));
+                    self.push_stack(VType::from_jtype(&array_element));
+                    self.convert_stack_line(&array_element, &element_ty, Some(*line));
                     self.emit_store(&element_ty, var_slot);
                     self.push_scope();
                     let start = self.code.len() as u32;
                     self.declare_local(var_name, element_ty.clone(), var_slot, start);
+                    let loop_gtype = if is_var_type(var_ty) {
+                        match self.expr_gtype(iterable) {
+                            GType::Array(element) => *element,
+                            _ => GType::from_jtype(&array_element),
+                        }
+                    } else {
+                        gtype_sig
+                            .as_deref()
+                            .map(parse_type_signature)
+                            .unwrap_or_else(|| GType::from_jtype(var_ty))
+                    };
+                    if let Some(local) = self.locals.last_mut() {
+                        local.gty = loop_gtype;
+                    }
                     self.loops.push(LoopContext {
                         break_label: end,
                         continue_label: Some(cont),
                         finalizer_depth: self.finalizers.len(),
                         scope_depth: self.scopes.len(),
+                        is_switch: false,
                     });
                     self.emit_stmt(body);
                     self.loops.pop();
@@ -7361,13 +10217,24 @@ impl<'a> MethodGen<'a> {
                         self.set_line(*line);
                         self.emit_u1(0x84, index_slot as u8);
                         self.code.push(1);
-                        self.emit_goto(head);
+                        self.emit_goto_no_chain(head);
                     }
                     self.pop_scope();
                     self.place_label(end);
                 } else {
-                    let element_ty = if is_var_type(var_ty) {
+                    let iterable_gtype = self.expr_gtype(iterable);
+                    let iterable_element_gtype = self
+                        .gtype_as_super_args(&iterable_gtype, "java/lang/Iterable")
+                        .and_then(|args| args.into_iter().next())
+                        .unwrap_or_else(|| GType::object("java/lang/Object"));
+                    let source_element_ty = iterable_element_gtype.erase(&self.type_bounds);
+                    let source_element_ty = if source_element_ty.is_reference() {
+                        source_element_ty
+                    } else {
                         JType::Object("java/lang/Object".into())
+                    };
+                    let element_ty = if is_var_type(var_ty) {
+                        source_element_ty.clone()
                     } else {
                         var_ty.clone()
                     };
@@ -7376,7 +10243,7 @@ impl<'a> MethodGen<'a> {
                         _ => "java/lang/Iterable".into(),
                     };
                     self.set_line(*line);
-                    self.emit_expr(iterable);
+                    self.emit_expr_typed(iterable);
                     self.pop_stack();
                     let iterator_ty = JType::Object("java/util/Iterator".into());
                     let iterator_slot = self.allocate_slot(1);
@@ -7430,24 +10297,39 @@ impl<'a> MethodGen<'a> {
                     self.emit_u2(0xb9, next);
                     self.code.push(1);
                     self.code.push(0);
-                    if element_ty != JType::Object("java/lang/Object".into()) {
-                        let target = match &element_ty {
+                    self.push_stack(VType::Object("java/lang/Object".into()));
+                    if source_element_ty != JType::Object("java/lang/Object".into()) {
+                        let target = match &source_element_ty {
                             JType::Object(name) => name.clone(),
                             other => other.descriptor(),
                         };
                         let class_index = self.pool.class(&target);
                         self.emit_u2(0xc0, class_index);
+                        if let Some(top) = self.stack.last_mut() {
+                            *top = VType::from_jtype(&source_element_ty);
+                        }
                     }
-                    self.push_stack(VType::from_jtype(&element_ty));
+                    self.convert_stack_line(&source_element_ty, &element_ty, Some(*line));
                     self.emit_store(&element_ty, var_slot);
                     self.push_scope();
                     let start = self.code.len() as u32;
                     self.declare_local(var_name, element_ty.clone(), var_slot, start);
+                    if let Some(local) = self.locals.last_mut() {
+                        local.gty = if is_var_type(var_ty) {
+                            iterable_element_gtype.clone()
+                        } else {
+                            gtype_sig
+                                .as_deref()
+                                .map(parse_type_signature)
+                                .unwrap_or_else(|| GType::from_jtype(var_ty))
+                        };
+                    }
                     self.loops.push(LoopContext {
                         break_label: end,
                         continue_label: Some(head),
                         finalizer_depth: self.finalizers.len(),
                         scope_depth: self.scopes.len(),
+                        is_switch: false,
                     });
                     self.emit_stmt(body);
                     self.loops.pop();
@@ -7456,7 +10338,7 @@ impl<'a> MethodGen<'a> {
                         if let Stmt::Block(block) = body.as_ref() {
                             self.set_line(block.closing_line);
                         }
-                        self.emit_goto(head);
+                        self.emit_goto_no_chain(head);
                     }
                     self.pop_scope();
                     self.place_label(end);
@@ -7538,6 +10420,16 @@ impl<'a> MethodGen<'a> {
                 line,
             } => {
                 let selector_ty_early = self.expr_type(selector);
+                let has_null_label = cases.iter().any(|case| {
+                    case.labels
+                        .iter()
+                        .flatten()
+                        .any(|label| matches!(label, Expr::NullLit(_)))
+                });
+                if has_null_label && selector_ty_early.is_reference() {
+                    self.emit_pattern_switch(selector, cases, *line, &selector_ty_early);
+                    return;
+                }
                 if is_string(&selector_ty_early) {
                     self.emit_string_switch(selector, cases, *line);
                     return;
@@ -7618,7 +10510,7 @@ impl<'a> MethodGen<'a> {
                 self.set_line(*line);
                 if let Some(enum_name) = &enum_info {
                     if compile_time_enum {
-                        self.emit_expr(selector);
+                        self.emit_expr_typed(selector);
                         let ordinal = self.pool.methodref(enum_name, "ordinal", "()I");
                         self.pop_stack();
                         self.emit_u2(0xb6, ordinal);
@@ -7629,7 +10521,7 @@ impl<'a> MethodGen<'a> {
                         let field = self.pool.fieldref(helper, field_name, "[I");
                         self.emit_u2(0xb2, field);
                         self.push_stack(VType::Object("[I".into()));
-                        self.emit_expr(selector);
+                        self.emit_expr_typed(selector);
                         let ordinal = self.pool.methodref(enum_name, "ordinal", "()I");
                         self.pop_stack();
                         self.emit_u2(0xb6, ordinal);
@@ -7661,6 +10553,7 @@ impl<'a> MethodGen<'a> {
                     continue_label: None,
                     finalizer_depth: self.finalizers.len(),
                     scope_depth: self.scopes.len(),
+                    is_switch: true,
                 });
                 for (index, case) in cases.iter().enumerate() {
                     self.place_label(case_labels[index]);
@@ -7679,6 +10572,10 @@ impl<'a> MethodGen<'a> {
                             break;
                         }
                         self.emit_stmt(statement);
+                    }
+                    if case.is_arrow && !is_last_case && self.reachable {
+                        self.emit_goto(end);
+                        self.reachable = false;
                     }
                 }
                 self.loops.pop();
@@ -7726,7 +10623,7 @@ impl<'a> MethodGen<'a> {
                     }
                     if self.reachable {
                         self.set_line(*end_line);
-                        self.emit_goto(end_label);
+                        self.emit_goto_no_chain(end_label);
                     }
                     self.finish_finalizer_gap(index);
                 }
@@ -7846,10 +10743,17 @@ impl<'a> MethodGen<'a> {
                     let target = loops.break_label;
                     let depth = loops.finalizer_depth;
                     let scope_depth = loops.scope_depth;
+                    let is_switch = loops.is_switch;
                     self.clear_locals_below_scope(scope_depth);
                     self.unwind_finalizers(depth);
-                    self.set_line(*line);
-                    self.emit_break_goto(target);
+                    if !suppress_line {
+                        self.set_line(*line);
+                    }
+                    if is_switch {
+                        self.emit_switch_break_goto(target);
+                    } else {
+                        self.emit_break_goto(target);
+                    }
                     self.end_finalizer_gaps(depth);
                     self.reachable = false;
                 } else {
@@ -7866,7 +10770,9 @@ impl<'a> MethodGen<'a> {
                 {
                     self.clear_locals_below_scope(scope_depth);
                     self.unwind_finalizers(depth);
-                    self.set_line(*line);
+                    if !suppress_line {
+                        self.set_line(*line);
+                    }
                     self.emit_break_goto(target);
                     self.end_finalizer_gaps(depth);
                     self.reachable = false;
@@ -7924,7 +10830,7 @@ fn external_is_interface(name: &str) -> bool {
     )
 }
 
-fn constructor_call(statement: &Stmt) -> Option<(bool, &[Expr])> {
+fn constructor_call(statement: &Stmt) -> Option<(bool, &[Expr], Option<&Expr>)> {
     let Stmt::Expr {
         expr: Expr::Call { callee, args, .. },
         ..
@@ -7933,8 +10839,9 @@ fn constructor_call(statement: &Stmt) -> Option<(bool, &[Expr])> {
         return None;
     };
     match callee.as_ref() {
-        Expr::Super(_) => Some((false, args)),
-        Expr::This(_) => Some((true, args)),
+        Expr::Super(_) => Some((false, args, None)),
+        Expr::This(_) => Some((true, args, None)),
+        Expr::SuperQualifier(qualifier, _) => Some((false, args, Some(qualifier.as_ref()))),
         _ => None,
     }
 }
@@ -8025,6 +10932,33 @@ fn is_string_concat_reference(ty: &JType) -> bool {
     }
 }
 
+fn descriptor_param_count(descriptor: &str) -> usize {
+    let inner = descriptor
+        .strip_prefix('(')
+        .unwrap_or(descriptor)
+        .split(')')
+        .next()
+        .unwrap_or("");
+    let bytes = inner.as_bytes();
+    let mut index = 0usize;
+    let mut count = 0usize;
+    while index < bytes.len() {
+        while index < bytes.len() && bytes[index] == b'[' {
+            index += 1;
+        }
+        if index < bytes.len() && bytes[index] == b'L' {
+            while index < bytes.len() && bytes[index] != b';' {
+                index += 1;
+            }
+            index += 1;
+        } else {
+            index += 1;
+        }
+        count += 1;
+    }
+    count
+}
+
 fn is_var_type(ty: &JType) -> bool {
     matches!(ty, JType::Object(name) if name == "var")
 }
@@ -8067,6 +11001,12 @@ fn box_if_primitive(ty: &JType) -> JType {
         _ => return ty.clone(),
     };
     JType::Object(name.to_string())
+}
+fn box_gtype(ty: &GType) -> GType {
+    match ty {
+        GType::Primitive(prim) => GType::from_jtype(&box_if_primitive(prim)),
+        other => other.clone(),
+    }
 }
 
 fn subrange_conditional_type(

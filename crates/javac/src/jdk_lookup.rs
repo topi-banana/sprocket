@@ -2,7 +2,33 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 pub(crate) use crate::jdk_table::MethodSig;
-use crate::jdk_table::{CLASSES, ClassInfo, FIELDS, FieldSig, METHODS};
+use crate::jdk_table::{CLASSES_PARTS, ClassInfo, FIELDS_PARTS, FieldSig, METHODS_PARTS};
+
+fn find_owner_part<T>(
+    parts: &[&'static [T]],
+    owner: &str,
+    get_owner: impl Fn(&T) -> &'static str,
+) -> Option<&'static [T]> {
+    let mut low = 0usize;
+    let mut high = parts.len();
+    while low < high {
+        let mid = (low + high) / 2;
+        let part = parts[mid];
+        if get_owner(&part[0]) <= owner {
+            low = mid + 1;
+        } else {
+            high = mid;
+        }
+    }
+    if low == 0 {
+        return None;
+    }
+    let part = parts[low - 1];
+    if get_owner(&part[part.len() - 1]) < owner {
+        return None;
+    }
+    Some(part)
+}
 
 #[allow(dead_code)]
 pub(crate) fn find_method_exact(
@@ -10,13 +36,14 @@ pub(crate) fn find_method_exact(
     name: &str,
     params: &str,
 ) -> Option<&'static MethodSig> {
+    let part = find_owner_part(METHODS_PARTS, owner, |entry| entry.owner)?;
+    let target = (owner, name, params);
     let mut low = 0usize;
-    let mut high = METHODS.len();
+    let mut high = part.len();
     while low < high {
         let mid = (low + high) / 2;
-        let entry = &METHODS[mid];
+        let entry = &part[mid];
         let key = (entry.owner, entry.name, entry.params);
-        let target = (owner, name, params);
         match key.cmp(&target) {
             core::cmp::Ordering::Less => low = mid + 1,
             core::cmp::Ordering::Greater => high = mid,
@@ -24,29 +51,28 @@ pub(crate) fn find_method_exact(
                 // Return the first entry for this key (ignore return covariance).
                 let mut index = mid;
                 while index > 0 {
-                    let prev = &METHODS[index - 1];
+                    let prev = &part[index - 1];
                     if (prev.owner, prev.name, prev.params) == target {
                         index -= 1;
                     } else {
                         break;
                     }
                 }
-                return Some(&METHODS[index]);
+                return Some(&part[index]);
             }
         }
     }
     None
 }
 
-fn method_start(owner: &str, name: &str) -> usize {
+fn method_start_in(part: &'static [MethodSig], owner: &str, name: &str) -> usize {
     let mut low = 0usize;
-    let mut high = METHODS.len();
+    let mut high = part.len();
+    let target = (owner, name);
     while low < high {
         let mid = (low + high) / 2;
-        let entry = &METHODS[mid];
-        let key = (entry.owner, entry.name);
-        let target = (owner, name);
-        if key < target {
+        let entry = &part[mid];
+        if (entry.owner, entry.name) < target {
             low = mid + 1;
         } else {
             high = mid;
@@ -56,21 +82,26 @@ fn method_start(owner: &str, name: &str) -> usize {
 }
 
 pub(crate) fn methods_named(owner: &str, name: &str) -> core::slice::Iter<'static, MethodSig> {
-    let start = method_start(owner, name);
+    let Some(part) = find_owner_part(METHODS_PARTS, owner, |entry| entry.owner) else {
+        return [].iter();
+    };
+    let start = method_start_in(part, owner, name);
     let mut end = start;
-    while end < METHODS.len() && METHODS[end].owner == owner && METHODS[end].name == name {
+    while end < part.len() && part[end].owner == owner && part[end].name == name {
         end += 1;
     }
-    METHODS[start..end].iter()
+    part[start..end].iter()
 }
 
 pub(crate) fn methods_of(owner: &str) -> core::slice::Iter<'static, MethodSig> {
+    let Some(part) = find_owner_part(METHODS_PARTS, owner, |entry| entry.owner) else {
+        return [].iter();
+    };
     let mut low = 0usize;
-    let mut high = METHODS.len();
+    let mut high = part.len();
     while low < high {
         let mid = (low + high) / 2;
-        let entry = &METHODS[mid];
-        if entry.owner < owner {
+        if part[mid].owner < owner {
             low = mid + 1;
         } else {
             high = mid;
@@ -78,31 +109,39 @@ pub(crate) fn methods_of(owner: &str) -> core::slice::Iter<'static, MethodSig> {
     }
     let start = low;
     let mut end = start;
-    while end < METHODS.len() && METHODS[end].owner == owner {
+    while end < part.len() && part[end].owner == owner {
         end += 1;
     }
-    METHODS[start..end].iter()
+    part[start..end].iter()
 }
 
 pub(crate) fn find_field(owner: &str, name: &str) -> Option<&'static FieldSig> {
+    let part = find_owner_part(FIELDS_PARTS, owner, |entry| entry.owner)?;
+    let target = (owner, name);
     let mut low = 0usize;
-    let mut high = FIELDS.len();
+    let mut high = part.len();
     while low < high {
         let mid = (low + high) / 2;
-        let entry = &FIELDS[mid];
+        let entry = &part[mid];
         let key = (entry.owner, entry.name);
-        let target = (owner, name);
         match key.cmp(&target) {
             core::cmp::Ordering::Less => low = mid + 1,
             core::cmp::Ordering::Greater => high = mid,
-            core::cmp::Ordering::Equal => return Some(&FIELDS[mid]),
+            core::cmp::Ordering::Equal => return Some(entry),
         }
     }
     None
 }
 
 pub(crate) fn class_info(internal: &str) -> Option<&'static ClassInfo> {
-    CLASSES.iter().find(|entry| entry.internal == internal)
+    for part in CLASSES_PARTS {
+        for entry in *part {
+            if entry.internal == internal {
+                return Some(entry);
+            }
+        }
+    }
+    None
 }
 
 pub(crate) fn is_interface(internal: &str) -> bool {
@@ -170,11 +209,14 @@ pub(crate) fn is_subtype_name(sub: &str, sup: &str) -> bool {
 }
 
 fn class_candidates(simple: &str) -> Vec<&'static ClassInfo> {
+    let Some(part) = find_owner_part(CLASSES_PARTS, simple, |entry| entry.simple) else {
+        return Vec::new();
+    };
     let mut low = 0usize;
-    let mut high = CLASSES.len();
+    let mut high = part.len();
     while low < high {
         let mid = (low + high) / 2;
-        if CLASSES[mid].simple < simple {
+        if part[mid].simple < simple {
             low = mid + 1;
         } else {
             high = mid;
@@ -182,15 +224,22 @@ fn class_candidates(simple: &str) -> Vec<&'static ClassInfo> {
     }
     let mut result = Vec::new();
     let mut index = low;
-    while index < CLASSES.len() && CLASSES[index].simple == simple {
-        result.push(&CLASSES[index]);
+    while index < part.len() && part[index].simple == simple {
+        result.push(&part[index]);
         index += 1;
     }
     result
 }
 
 pub(crate) fn class_exists(internal: &str) -> bool {
-    CLASSES.iter().any(|entry| entry.internal == internal)
+    for part in CLASSES_PARTS {
+        for entry in *part {
+            if entry.internal == internal {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 pub(crate) fn resolve_simple_class(simple: &str, wildcard_imports: &[String]) -> Option<String> {

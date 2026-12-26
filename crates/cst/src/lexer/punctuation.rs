@@ -1,0 +1,67 @@
+use crate::SyntaxKind;
+
+pub(super) fn scan_punct(input: &str) -> Option<(SyntaxKind, usize)> {
+    use SyntaxKind::{
+        Amp, AmpAmp, AmpEq, Arrow, At, Bang, BangEq, Caret, CaretEq, Colon, ColonColon, Comma, Dot,
+        Ellipsis, Eq, EqEq, Gt, GtEq, LBrace, LBracket, LParen, Lt, LtEq, Minus, MinusEq,
+        MinusMinus, Percent, PercentEq, Pipe, PipeEq, PipePipe, Plus, PlusEq, PlusPlus, Question,
+        RBrace, RBracket, RParen, Semi, Shl, ShlEq, Shr, ShrEq, Slash, SlashEq, Star, StarEq,
+        Tilde, Ushr, UshrEq,
+    };
+    const PUNCT: &[(&str, SyntaxKind)] = &[
+        (">>>=", UshrEq),
+        (">>>", Ushr),
+        ("<<=", ShlEq),
+        (">>=", ShrEq),
+        ("...", Ellipsis),
+        ("++", PlusPlus),
+        ("--", MinusMinus),
+        ("+=", PlusEq),
+        ("-=", MinusEq),
+        ("*=", StarEq),
+        ("/=", SlashEq),
+        ("%=", PercentEq),
+        ("&=", AmpEq),
+        ("|=", PipeEq),
+        ("^=", CaretEq),
+        ("==", EqEq),
+        ("!=", BangEq),
+        ("<=", LtEq),
+        (">=", GtEq),
+        ("&&", AmpAmp),
+        ("||", PipePipe),
+        ("<<", Shl),
+        (">>", Shr),
+        ("->", Arrow),
+        ("::", ColonColon),
+        ("+", Plus),
+        ("-", Minus),
+        ("*", Star),
+        ("/", Slash),
+        ("%", Percent),
+        ("=", Eq),
+        ("!", Bang),
+        ("<", Lt),
+        (">", Gt),
+        ("&", Amp),
+        ("|", Pipe),
+        ("^", Caret),
+        ("~", Tilde),
+        (".", Dot),
+        (",", Comma),
+        (";", Semi),
+        (":", Colon),
+        ("?", Question),
+        ("@", At),
+        ("(", LParen),
+        (")", RParen),
+        ("{", LBrace),
+        ("}", RBrace),
+        ("[", LBracket),
+        ("]", RBracket),
+    ];
+    PUNCT
+        .iter()
+        .find(|(text, _)| input.starts_with(text))
+        .map(|(text, kind)| (*kind, text.len()))
+}

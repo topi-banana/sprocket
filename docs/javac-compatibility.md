@@ -18,15 +18,15 @@ from the compatibility denominator.
 | `.java` files scanned | 5685 |
 | OpenJDK `javac` compiled | 2450 |
 | `sprocket-javac` compiled | 2450 (100.00%) |
-| **Byte-for-byte identical** | **2366 (96.57%)** |
-| Latest run | 2026-12-26T07:03:41Z · `ed30a573b626` |
+| **Byte-for-byte identical** | **2380 (97.14%)** |
+| Latest run | 2026-12-26T09:44:02Z · `7c62cfd0d472` |
 
 ## Outcomes
 
 | Outcome | Files |
 | --- | ---: |
-| Byte-for-byte identical | 2366 |
-| Class bytes differ | 84 |
+| Byte-for-byte identical | 2380 |
+| Class bytes differ | 70 |
 | Class set differs | 0 |
 | Compile failed | 0 |
 | Compiler crash | 0 |
@@ -38,10 +38,10 @@ Rates use the OpenJDK-compiled file count as the denominator:
 - **Compatibility** — every emitted class file matches OpenJDK `javac` byte-for-byte.
 
 Full details and failure samples are recorded in `compat/latest.json`; history is
-stored in `compat/history.jsonl` (17 recorded run(s)).
+stored in `compat/history.jsonl` (18 recorded run(s)).
 
 <details>
-<summary>Byte-identical files (2366)</summary>
+<summary>Byte-identical files (2380)</summary>
 
 - `4241573/T4241573.java`
 - `4880220/T4880220.java`
@@ -144,6 +144,6 @@ stored in `compat/history.jsonl` (17 recorded run(s)).
 - `BadOptimization/DeadCode2.java`
 - `BadOptimization/DeadCode3.java`
 
-... and 2266 more.
+... and 2280 more.
 
 </details>

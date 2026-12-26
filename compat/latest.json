@@ -1,5 +1,5 @@
 {
-  "commit": "ed30a573b626ac4ed872a5725cfe59a4f1fbdbe5bfeb1df12da9d2b5b24416df",
+  "commit": "7c62cfd0d4728b83ffe3eb0ea18449ccc28a308e9709590fbd777b563d8640fe",
   "compatible_files": [
     "4241573/T4241573.java",
     "4880220/T4880220.java",
@@ -163,6 +163,7 @@
     "DefiniteAssignment/T4720751.java",
     "DefiniteAssignment/T4721076.java",
     "DefiniteAssignment/T4721998.java",
+    "DefiniteAssignment/T7181578.java",
     "DefiniteAssignment/ThrowBeforeTryFinally.java",
     "DepParam.java",
     "Diagnostics/7010608/Test.java",
@@ -392,6 +393,7 @@
     "T8020997/CannotCompileRepeatedAnnoTest.java",
     "T8022053/UnverifiableInitForNestedLocalClassTest.java",
     "T8023112/SkipLazyConstantCreationForMethodRefTest.java",
+    "T8024398/NPETryTest.java",
     "T8028504/DontGenerateLVTForGNoneOpTest.java",
     "T8029002/MultipleUpperBoundsIncorporationTest.java",
     "T8029102/WarnSerializableElementTest.java",
@@ -404,6 +406,7 @@
     "T8047338/FilterNonMembersToObtainFunctionDescriptorTest.java",
     "T8048543/InferenceVariableInstantiatedUnexpectedlyTest.java",
     "T8050386/WrongStackframeGenerationTest1.java",
+    "T8050386/WrongStackframeGenerationTest2.java",
     "T8071847/T8071847.java",
     "T8148354/IntersectionFunctionalButComponentsNotTest.java",
     "T8148354/IntersectionTypeBugTest.java",
@@ -432,6 +435,7 @@
     "T8207320/IntersectionOrderTest.java",
     "T8207320/IntersectionOrderTest2.java",
     "T8211450/ThrownTypeVarTest.java",
+    "T8215482/NPETypeVarWithOuterBoundTest.java",
     "T8222251/PreflowNotVisitingLambdaExpTest.java",
     "T8222795/ConditionalAndPostfixOperator.java",
     "T8254557/T8254557.java",
@@ -1058,6 +1062,7 @@
     "diags/examples/RequiresTransitiveAutomatic/modulepath/a/A.java",
     "diags/examples/ResourceClosed.java",
     "diags/examples/ResourceNotReferenced.java",
+    "diags/examples/SealedTypes.java",
     "diags/examples/SerialInterfaceMethodsAndFields.java",
     "diags/examples/SerialMissingNoArgCtor.java",
     "diags/examples/SerialNonPrivateMethod.java",
@@ -1098,6 +1103,7 @@
     "diags/examples/TooManyPatchedModules/patchmodule/java.compiler/p/C.java",
     "diags/examples/TooManyPatchedModules/patchmodule/jdk.compiler/p/C.java",
     "diags/examples/TrustMeOnReifiableVarargsParam.java",
+    "diags/examples/TryResourceThrowsInterruptedExc.java",
     "diags/examples/UncheckedAssign.java",
     "diags/examples/UncheckedAssignToVar.java",
     "diags/examples/UncheckedCall.java",
@@ -1214,6 +1220,7 @@
     "enum/enumSwitch/Color2.java",
     "enum/enumSwitch/EnumSwitch.java",
     "expression/DeeplyChainedNonPolyExpressionTest.java",
+    "expression/_super/NonDirectSuper/Base.java",
     "file/T8132857.java",
     "file/T8143268.java",
     "file/T8150475.java",
@@ -1287,6 +1294,7 @@
     "generics/ExtendedRaw2.java",
     "generics/ExtendedRaw3.java",
     "generics/ExtendedRaw4.java",
+    "generics/FinalBridge.java",
     "generics/GenericAnonCtor.java",
     "generics/GenericMerge.java",
     "generics/GenericOverride.java",
@@ -1937,6 +1945,7 @@
     "lib/InMemoryFileManager.java",
     "lib/combo/ComboParameter.java",
     "limits/ArrayDims1.java",
+    "limits/ArrayDims3.java",
     "linenumbers/ConditionalLineNumberTest.java",
     "linenumbers/FinallyLineNumberTest.java",
     "linenumbers/NestedLineNumberTest.java",
@@ -1952,9 +1961,12 @@
     "lint/ShiftOutOfRange.java",
     "lint/TextBlockSuppress.java",
     "lint/Unchecked.java",
+    "literals/BinaryLiterals.java",
+    "literals/UnderscoreLiterals.java",
     "lvti/ConstantTypes.java",
     "lvti/T8191893.java",
     "lvti/T8191959.java",
+    "lvti/T8200199.java",
     "lvti/TestBadArray.java",
     "lvti/badTypeReference/pkg/nested/var/A.java",
     "lvti/harness/InferredType.java",
@@ -2214,6 +2226,7 @@
     "resolve/TraceResolve.java",
     "scope/6225935/Bar.java",
     "scope/6225935/StaticImportAccess.java",
+    "scope/6225935/T6381787.java",
     "scope/6225935/a/Ambiguous.java",
     "scope/6225935/a/Private.java",
     "scope/6392998/T6392998.java",
@@ -2290,6 +2303,7 @@
     "unicode/UnicodeCommentDelimiter.java",
     "unicode/UnicodeEscapeDigits.java",
     "unicode/UnicodeUnicode.java",
+    "unicode/Wrapper.java",
     "unit/T6198196.java",
     "unnamed/UnnamedLocalVariableTable.java",
     "varargs/5088429/T5088429Pos01.java",
@@ -2450,14 +2464,6 @@
       "sprocket_length": 366
     },
     {
-      "class": "T7181578.class",
-      "file": "DefiniteAssignment/T7181578.java",
-      "first_difference_offset": 9,
-      "openjdk_length": 320,
-      "outcome": "class_bytes_mismatch",
-      "sprocket_length": 415
-    },
-    {
       "class": "EarlyAssertWrapper.class",
       "file": "EarlyAssertWrapper.java",
       "first_difference_offset": 2197,
@@ -2540,10 +2546,10 @@
     {
       "class": "CoerceNullToMoreSpecificTypeTest.class",
       "file": "T7040592/CoerceNullToMoreSpecificTypeTest.java",
-      "first_difference_offset": 9,
+      "first_difference_offset": 1065,
       "openjdk_length": 1362,
       "outcome": "class_bytes_mismatch",
-      "sprocket_length": 1339
+      "sprocket_length": 1366
     },
     {
       "class": "VerifyErrorWithDoubleAssignmentTest$B.class",
@@ -2554,31 +2560,39 @@
       "sprocket_length": 623
     },
     {
-      "class": "NPETryTest.class",
-      "file": "T8024398/NPETryTest.java",
+      "class": "T8357472$A.class",
+      "file": "T8357472.java",
       "first_difference_offset": 9,
-      "openjdk_length": 237,
+      "openjdk_length": 663,
       "outcome": "class_bytes_mismatch",
-      "sprocket_length": 316
+      "sprocket_length": 672
     },
     {
-      "class": "WrongStackframeGenerationTest2.class",
-      "file": "T8050386/WrongStackframeGenerationTest2.java",
-      "first_difference_offset": 9,
-      "openjdk_length": 457,
+      "class": "UseSite_C1.class",
+      "file": "TryWithResources/InterruptedExceptionTest2.java",
+      "first_difference_offset": 189,
+      "openjdk_length": 798,
       "outcome": "class_bytes_mismatch",
-      "sprocket_length": 505
+      "sprocket_length": 802
     },
     {
-      "class": "NPETypeVarWithOuterBoundTest.class",
-      "file": "T8215482/NPETypeVarWithOuterBoundTest.java",
-      "first_difference_offset": 130,
-      "openjdk_length": 434,
+      "class": "UnreachableVar.class",
+      "file": "UnreachableVar.java",
+      "first_difference_offset": 9,
+      "openjdk_length": 1298,
       "outcome": "class_bytes_mismatch",
-      "sprocket_length": 442
+      "sprocket_length": 1308
+    },
+    {
+      "class": "Verify.class",
+      "file": "Verify.java",
+      "first_difference_offset": 357,
+      "openjdk_length": 505,
+      "outcome": "class_bytes_mismatch",
+      "sprocket_length": 524
     }
   ],
-  "generated_at": "2026-12-26T07:03:41Z",
+  "generated_at": "2026-12-26T09:44:02Z",
   "jdk": {
     "version": "openjdk version \"27.0.1.1\" 2026-11-17"
   },
@@ -2596,13 +2610,13 @@
   "schema_version": 1,
   "summary": {
     "builtin_compiled": 2450,
-    "compatibility_rate": 0.965714,
-    "compatible": 2366,
+    "compatibility_rate": 0.971429,
+    "compatible": 2380,
     "compile_rate": 1.0,
     "outcomes": {
-      "class_bytes_mismatch": 84,
+      "class_bytes_mismatch": 70,
       "class_set_mismatch": 0,
-      "compatible": 2366,
+      "compatible": 2380,
       "compile_failed": 0,
       "compiler_crash": 0,
       "compiler_timeout": 0

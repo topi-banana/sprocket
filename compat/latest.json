@@ -1,5 +1,5 @@
 {
-  "commit": "7c62cfd0d4728b83ffe3eb0ea18449ccc28a308e9709590fbd777b563d8640fe",
+  "commit": "cd0513417f0237d138ace42ba66bc56498468f52359a5cbf17b28967d7aa42ad",
   "compatible_files": [
     "4241573/T4241573.java",
     "4880220/T4880220.java",
@@ -62,6 +62,7 @@
     "7153958/pkg/ClassToBeStaticallyImportedB.java",
     "7167125/DiffResultAfterSameOperationInnerClasses.java",
     "7182350/T7182350.java",
+    "8000518/DuplicateConstantPoolEntry.java",
     "8005931/CheckACC_STRICTFlagOnPkgAccessClassTest.java",
     "8009170/RedundantByteCodeInArrayTest.java",
     "8074306/TestSyntheticNullChecks.java",
@@ -130,6 +131,7 @@
     "Closure2.java",
     "Closure3.java",
     "Closure4.java",
+    "Closure5.java",
     "Closure6.java",
     "ConditionalArgTypes_1.java",
     "ConditionalArgTypes_2.java",
@@ -449,6 +451,7 @@
     "T8301025.java",
     "T8314423.java",
     "T8326204a.java",
+    "T8357472.java",
     "T8357653b.java",
     "TestPkgInfo.java",
     "TextBlockLang.java",
@@ -1276,6 +1279,7 @@
     "generics/7151802/T7151802.java",
     "generics/8004094/B.java",
     "generics/8064803/T8064803.java",
+    "generics/ArrayClone.java",
     "generics/ArrayTypearg.java",
     "generics/BridgeClash.java",
     "generics/BridgeOrder.java",
@@ -1323,6 +1327,7 @@
     "generics/T4695847.java",
     "generics/T4711570.java",
     "generics/T4784207a.java",
+    "generics/T5094318.java",
     "generics/T6391995.java",
     "generics/T6481655.java",
     "generics/T6507024.java",
@@ -1432,6 +1437,7 @@
     "generics/inference/8020149/T8020149.java",
     "generics/inference/8043725/T8043725.java",
     "generics/inference/8043926/T8043926.java",
+    "generics/inference/8048838/T8048838.java",
     "generics/inference/8055963/T8055963.java",
     "generics/inference/8058199/T8058199.java",
     "generics/inference/8058511/T8058511a.java",
@@ -1506,6 +1512,7 @@
     "generics/typevars/5061359/T5061359b.java",
     "generics/typevars/6182630/T6182630.java",
     "generics/typevars/6569404/T6569404a.java",
+    "generics/typevars/6569404/T6569404c.java",
     "generics/typevars/8129214/pkg/Foo.java",
     "generics/typevars/AnnoTypeVarBounds.java",
     "generics/typevars/IntersectionSubVar.java",
@@ -1541,8 +1548,10 @@
     "generics/wildcards/pos/RvalConversion.java",
     "generics/wildcards/pos/UncheckedCast1.java",
     "implicitCompile/Implicit.java",
+    "implicitThis/6541876/T6541876a.java",
     "implicitThis/6541876/T6541876b.java",
     "implicitThis/WhichImplicitThis1.java",
+    "implicitThis/WhichImplicitThis10.java",
     "implicitThis/WhichImplicitThis11.java",
     "implicitThis/WhichImplicitThis3.java",
     "implicitThis/WhichImplicitThis4.java",
@@ -2351,7 +2360,9 @@
     "warnings/NestedDeprecation/p/Dep2.java",
     "warnings/Serial/CtorAccess.java",
     "warnings/Serial/DeepNestingSuppression.java",
+    "warnings/Serial/EnumExtern.java",
     "warnings/Serial/EnumExternClassBody.java",
+    "warnings/Serial/EnumSerial.java",
     "warnings/Serial/Extern.java",
     "warnings/Serial/ImproperReturnTypes.java",
     "warnings/Serial/ImproperSerialPF.java",
@@ -2414,22 +2425,6 @@
       "openjdk_length": 5653,
       "outcome": "class_bytes_mismatch",
       "sprocket_length": 5654
-    },
-    {
-      "class": "DuplicateConstantPoolEntry.class",
-      "file": "8000518/DuplicateConstantPoolEntry.java",
-      "first_difference_offset": 1558,
-      "openjdk_length": 3502,
-      "outcome": "class_bytes_mismatch",
-      "sprocket_length": 3498
-    },
-    {
-      "class": "Closure5$D.class",
-      "file": "Closure5.java",
-      "first_difference_offset": 534,
-      "openjdk_length": 682,
-      "outcome": "class_bytes_mismatch",
-      "sprocket_length": 682
     },
     {
       "class": "DALoop1.class",
@@ -2560,20 +2555,12 @@
       "sprocket_length": 623
     },
     {
-      "class": "T8357472$A.class",
-      "file": "T8357472.java",
-      "first_difference_offset": 9,
-      "openjdk_length": 663,
-      "outcome": "class_bytes_mismatch",
-      "sprocket_length": 672
-    },
-    {
-      "class": "UseSite_C1.class",
+      "class": "UseSite_C8.class",
       "file": "TryWithResources/InterruptedExceptionTest2.java",
-      "first_difference_offset": 189,
-      "openjdk_length": 798,
+      "first_difference_offset": 9,
+      "openjdk_length": 803,
       "outcome": "class_bytes_mismatch",
-      "sprocket_length": 802
+      "sprocket_length": 798
     },
     {
       "class": "UnreachableVar.class",
@@ -2590,9 +2577,33 @@
       "openjdk_length": 505,
       "outcome": "class_bytes_mismatch",
       "sprocket_length": 524
+    },
+    {
+      "class": "VerifyDA.class",
+      "file": "VerifyDA.java",
+      "first_difference_offset": 522,
+      "openjdk_length": 774,
+      "outcome": "class_bytes_mismatch",
+      "sprocket_length": 773
+    },
+    {
+      "class": "T6358955.class",
+      "file": "api/T6358955.java",
+      "first_difference_offset": 2459,
+      "openjdk_length": 3098,
+      "outcome": "class_bytes_mismatch",
+      "sprocket_length": 3099
+    },
+    {
+      "class": "T6397104.class",
+      "file": "api/T6397104.java",
+      "first_difference_offset": 3616,
+      "openjdk_length": 4254,
+      "outcome": "class_bytes_mismatch",
+      "sprocket_length": 4250
     }
   ],
-  "generated_at": "2026-12-26T09:44:02Z",
+  "generated_at": "2026-12-27T12:12:16Z",
   "jdk": {
     "version": "openjdk version \"27.0.1.1\" 2026-11-17"
   },
@@ -2610,13 +2621,13 @@
   "schema_version": 1,
   "summary": {
     "builtin_compiled": 2450,
-    "compatibility_rate": 0.971429,
-    "compatible": 2380,
+    "compatibility_rate": 0.975918,
+    "compatible": 2391,
     "compile_rate": 1.0,
     "outcomes": {
-      "class_bytes_mismatch": 70,
+      "class_bytes_mismatch": 59,
       "class_set_mismatch": 0,
-      "compatible": 2380,
+      "compatible": 2391,
       "compile_failed": 0,
       "compiler_crash": 0,
       "compiler_timeout": 0

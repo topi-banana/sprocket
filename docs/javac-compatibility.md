@@ -18,15 +18,15 @@ from the compatibility denominator.
 | `.java` files scanned | 5685 |
 | OpenJDK `javac` compiled | 2450 |
 | `sprocket-javac` compiled | 2450 (100.00%) |
-| **Byte-for-byte identical** | **2380 (97.14%)** |
-| Latest run | 2026-12-26T09:44:02Z · `7c62cfd0d472` |
+| **Byte-for-byte identical** | **2391 (97.59%)** |
+| Latest run | 2026-12-27T12:12:16Z · `cd0513417f02` |
 
 ## Outcomes
 
 | Outcome | Files |
 | --- | ---: |
-| Byte-for-byte identical | 2380 |
-| Class bytes differ | 70 |
+| Byte-for-byte identical | 2391 |
+| Class bytes differ | 59 |
 | Class set differs | 0 |
 | Compile failed | 0 |
 | Compiler crash | 0 |
@@ -38,10 +38,10 @@ Rates use the OpenJDK-compiled file count as the denominator:
 - **Compatibility** — every emitted class file matches OpenJDK `javac` byte-for-byte.
 
 Full details and failure samples are recorded in `compat/latest.json`; history is
-stored in `compat/history.jsonl` (18 recorded run(s)).
+stored in `compat/history.jsonl` (19 recorded run(s)).
 
 <details>
-<summary>Byte-identical files (2380)</summary>
+<summary>Byte-identical files (2391)</summary>
 
 - `4241573/T4241573.java`
 - `4880220/T4880220.java`
@@ -104,6 +104,7 @@ stored in `compat/history.jsonl` (18 recorded run(s)).
 - `7153958/pkg/ClassToBeStaticallyImportedB.java`
 - `7167125/DiffResultAfterSameOperationInnerClasses.java`
 - `7182350/T7182350.java`
+- `8000518/DuplicateConstantPoolEntry.java`
 - `8005931/CheckACC_STRICTFlagOnPkgAccessClassTest.java`
 - `8009170/RedundantByteCodeInArrayTest.java`
 - `8074306/TestSyntheticNullChecks.java`
@@ -142,8 +143,7 @@ stored in `compat/history.jsonl` (18 recorded run(s)).
 - `BadBreak.java`
 - `BadOptimization/DeadCode1.java`
 - `BadOptimization/DeadCode2.java`
-- `BadOptimization/DeadCode3.java`
 
-... and 2280 more.
+... and 2291 more.
 
 </details>

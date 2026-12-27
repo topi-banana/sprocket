@@ -111,11 +111,6 @@ impl<'a> MethodGen<'a> {
                 self.emit_u2(0xb3, field);
             }
             let _ = enum_ty;
-        }
-        for item in &self.class.static_init {
-            self.emit_init_item(item, true);
-        }
-        if is_enum {
             let class_name = self.class.internal_name.clone();
             let array_descriptor = format!("[L{class_name};");
             self.set_line(self.class.start_line);
@@ -131,6 +126,9 @@ impl<'a> MethodGen<'a> {
             );
             self.pop_stack();
             self.emit_u2(0xb3, field);
+        }
+        for item in &self.class.static_init {
+            self.emit_init_item(item, true);
         }
         if self.reachable {
             let end_line = self

@@ -10,7 +10,12 @@ pub(crate) fn enter_type_params(node: &SyntaxNode, ctx: &mut ExtractContext<'_>)
                 .insert(text, JType::Object("java/lang/Object".into()));
         }
     }
-    for _ in 0..4 {
+    let max_passes = list
+        .children_nodes(SyntaxKind::TypeParam)
+        .len()
+        .saturating_add(1)
+        .min(256);
+    for _ in 0..max_passes {
         let mut erasures = Vec::new();
         for param in list.children_nodes(SyntaxKind::TypeParam) {
             let Some(name) = param.child_token(SyntaxKind::Ident) else {

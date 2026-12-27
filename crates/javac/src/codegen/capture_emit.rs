@@ -177,7 +177,12 @@ impl<'a> MethodGen<'a> {
                 break;
             };
             chain.push(outer.clone());
-            if outer == target_outer {
+            if outer == target_outer
+                || self.program.is_assignable(
+                    &JType::Object(outer.clone()),
+                    &JType::Object(target_outer.to_string()),
+                )
+            {
                 found = true;
                 break;
             }

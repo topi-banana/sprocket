@@ -170,19 +170,19 @@ impl<'a> MethodGen<'a> {
                 Expr::Field { receiver, .. } if kind != CallKind::Static => {
                     let receiver_semantic = self.expr_type(receiver);
                     self.emit_expr_typed(receiver);
-                    if let JType::Object(owner_name) = JType::Object(info.owner.clone()) {
-                        if receiver_semantic != JType::Object(owner_name.clone())
-                            && receiver_semantic.is_reference()
-                            && !self
-                                .program
-                                .is_assignable(&receiver_semantic, &JType::Object(owner_name))
-                        {
-                            self.convert_stack_line(
-                                &receiver_semantic,
-                                &JType::Object(info.owner.clone()),
-                                Some(line),
-                            );
-                        }
+                    if let JType::Object(owner_name) = JType::Object(info.owner.clone())
+                        && !info.owner.starts_with('[')
+                        && receiver_semantic != JType::Object(owner_name.clone())
+                        && receiver_semantic.is_reference()
+                        && !self
+                            .program
+                            .is_assignable(&receiver_semantic, &JType::Object(owner_name))
+                    {
+                        self.convert_stack_line(
+                            &receiver_semantic,
+                            &JType::Object(info.owner.clone()),
+                            Some(line),
+                        );
                     }
                 }
                 Expr::Field { receiver, .. } if self.receiver_class_name(receiver).is_none() => {

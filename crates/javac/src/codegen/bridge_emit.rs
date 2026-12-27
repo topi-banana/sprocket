@@ -80,18 +80,16 @@ impl<'a> MethodGen<'a> {
             JType::Object(name) => name.clone(),
             other => other.descriptor(),
         };
-        let mut close_info = external_method_info(self.program, &owner, "close", &[], false);
-        if close_info.is_none() && owner != "java/lang/AutoCloseable" {
+        if external_method_info(self.program, &owner, "close", &[], false).is_none()
+            && owner != "java/lang/AutoCloseable"
+        {
             owner = "java/lang/AutoCloseable".into();
-            close_info = external_method_info(self.program, &owner, "close", &[], false);
         }
         let interface_owner = self
             .program
             .class_by_internal(&owner)
             .is_some_and(|class| class.flags & crate::model::ACC_INTERFACE != 0)
-            || close_info
-                .as_ref()
-                .is_some_and(|info| info.flags & crate::model::ACC_INTERFACE != 0);
+            || crate::jdk_lookup::is_interface(&owner);
         self.emit_load(ty, slot);
         self.pop_stack();
         if matches!(ty, JType::Object(_))

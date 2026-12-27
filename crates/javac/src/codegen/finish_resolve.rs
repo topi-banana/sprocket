@@ -33,18 +33,7 @@ impl<'a> MethodGen<'a> {
             .fixups
             .iter()
             .filter(|fixup| {
-                if fixup.no_chain || self.code.get(fixup.branch_pc as usize).copied() != Some(0xa7)
-                {
-                    return false;
-                }
-                if fixup.break_goto || fixup.switch_break || fixup.chain_follow {
-                    return true;
-                }
-                self.fixups.iter().any(|other| {
-                    other.no_chain
-                        && self.code.get(other.branch_pc as usize).copied() == Some(0xa7)
-                        && other.branch_pc + 3 == fixup.branch_pc
-                })
+                !fixup.no_chain && self.code.get(fixup.branch_pc as usize).copied() == Some(0xa7)
             })
             .map(|fixup| fixup.branch_pc)
             .collect();
@@ -118,8 +107,8 @@ impl<'a> MethodGen<'a> {
             }
         }
         // Remove gotos that became unreachable after branch retargeting:
-        // a goto immediately following another goto with no remaining
-        // reference to its position is dead code.
+        // a goto immediately following another goto or an unconditional
+        // terminator with no remaining reference to its position is dead code.
         loop {
             let mut targets: Vec<u32> = Vec::new();
             for (index, fixup) in self.fixups.iter().enumerate() {
@@ -157,7 +146,8 @@ impl<'a> MethodGen<'a> {
                         && other.branch_pc + 3 == pc
                         && !removals.contains(&other.branch_pc)
                 });
-                if prev_is_goto {
+                let prev_is_terminator = pc > 0 && self.terminators.contains(&(pc - 1));
+                if prev_is_goto || prev_is_terminator {
                     dead.push(pc);
                 }
             }

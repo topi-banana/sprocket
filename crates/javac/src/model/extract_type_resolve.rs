@@ -49,7 +49,9 @@ pub(crate) fn resolve_context_nested_type(name: &str, ctx: &ExtractContext<'_>) 
     let mut current = ctx.current_class.clone();
     while !current.is_empty() {
         let candidate = format!("{current}${name}");
-        if ctx.resolver.type_meta.contains_key(&candidate) {
+        if ctx.resolver.type_meta.contains_key(&candidate)
+            || crate::jdk_lookup::class_exists(&candidate)
+        {
             return Some(candidate);
         }
         queue.push(current.clone());
@@ -67,18 +69,29 @@ pub(crate) fn resolve_context_nested_type(name: &str, ctx: &ExtractContext<'_>) 
         if !visited.insert(cls.clone()) {
             continue;
         }
-        if let Some((super_name, interfaces)) = ctx.type_supers.get(&cls) {
-            for parent in core::iter::once(super_name).chain(interfaces.iter()) {
-                if parent == "java/lang/Object" {
-                    continue;
-                }
-                let candidate = format!("{parent}${name}");
-                if ctx.resolver.type_meta.contains_key(&candidate) {
-                    return Some(candidate);
-                }
-                if !visited.contains(parent) {
-                    queue.push(parent.clone());
-                }
+        let supers: Vec<String> = if let Some((super_name, interfaces)) = ctx.type_supers.get(&cls) {
+            core::iter::once(super_name.clone())
+                .chain(interfaces.iter().cloned())
+                .collect()
+        } else if let Some(info) = crate::jdk_lookup::class_info(&cls) {
+            core::iter::once(info.super_name.to_string())
+                .chain(info.interfaces.iter().map(|value| (*value).to_string()))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        for parent in supers {
+            if parent == "java/lang/Object" || parent.is_empty() {
+                continue;
+            }
+            let candidate = format!("{parent}${name}");
+            if ctx.resolver.type_meta.contains_key(&candidate)
+                || crate::jdk_lookup::class_exists(&candidate)
+            {
+                return Some(candidate);
+            }
+            if !visited.contains(&parent) {
+                queue.push(parent);
             }
         }
     }

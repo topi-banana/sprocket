@@ -167,18 +167,10 @@ impl<'a> MethodGen<'a> {
             self.code.push(1);
             self.code.push(0);
             self.push_stack(VType::Object("java/lang/Object".into()));
-            if source_element_ty != JType::Object("java/lang/Object".into()) {
-                let target = match &source_element_ty {
-                    JType::Object(name) => name.clone(),
-                    other => other.descriptor(),
-                };
-                let class_index = self.pool.class(&target);
-                self.emit_u2(0xc0, class_index);
-                if let Some(top) = self.stack.last_mut() {
-                    *top = VType::from_jtype(&source_element_ty);
-                }
+            let actual_next_ty = JType::Object("java/lang/Object".into());
+            if element_ty != actual_next_ty {
+                self.convert_stack_line(&actual_next_ty, &element_ty, Some(*line));
             }
-            self.convert_stack_line(&source_element_ty, &element_ty, Some(*line));
             self.emit_store(&element_ty, var_slot);
             self.push_scope();
             let start = self.code.len() as u32;

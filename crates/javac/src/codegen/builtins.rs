@@ -4,26 +4,35 @@ pub(crate) fn builtin_print_stream(name: &str, args: &[JType]) -> Option<MethodI
     if !matches!(name, "println" | "print") {
         return None;
     }
-    let descriptor = if args.is_empty() {
+    let (descriptor, params) = if args.is_empty() {
         if name == "println" {
-            "()V".to_string()
+            ("()V".to_string(), Vec::new())
         } else {
             return None;
         }
     } else {
         let arg = &args[0];
-        let param = match arg {
-            JType::Boolean => "(Z)V",
-            JType::Byte | JType::Short | JType::Int => "(I)V",
-            JType::Char => "(C)V",
-            JType::Long => "(J)V",
-            JType::Float => "(F)V",
-            JType::Double => "(D)V",
-            JType::Object(name) if name == "java/lang/String" => "(Ljava/lang/String;)V",
-            JType::Array(element) if **element == JType::Char => "([C)V",
-            _ => "(Ljava/lang/Object;)V",
+        let (param, param_ty) = match arg {
+            JType::Boolean => ("(Z)V", JType::Boolean),
+            JType::Byte | JType::Short | JType::Int => ("(I)V", JType::Int),
+            JType::Char => ("(C)V", JType::Char),
+            JType::Long => ("(J)V", JType::Long),
+            JType::Float => ("(F)V", JType::Float),
+            JType::Double => ("(D)V", JType::Double),
+            JType::Object(name) if name == "java/lang/String" => (
+                "(Ljava/lang/String;)V",
+                JType::Object("java/lang/String".into()),
+            ),
+            JType::Array(element) if **element == JType::Char => (
+                "([C)V",
+                JType::Array(Box::new(JType::Char)),
+            ),
+            _ => (
+                "(Ljava/lang/Object;)V",
+                JType::Object("java/lang/Object".into()),
+            ),
         };
-        param.to_string()
+        (param.to_string(), alloc::vec![param_ty])
     };
     Some(MethodInfo {
         owner: "java/io/PrintStream".into(),
@@ -31,7 +40,7 @@ pub(crate) fn builtin_print_stream(name: &str, args: &[JType]) -> Option<MethodI
         descriptor,
         flags: 0,
         return_ty: JType::Void,
-        params: args.to_vec(),
+        params,
         varargs_generic: false,
         is_constructor: false,
     })

@@ -277,8 +277,9 @@ impl<'a> MethodGen<'a> {
                 && info.descriptor == "()Ljava/lang/Object;"
                 && matches!(info.return_ty, JType::Array(_))
             {
-                let class_index = self.pool.class(&info.return_ty.descriptor());
-                self.emit_u2(0xc0, class_index);
+                let result_ty = JType::Object("java/lang/Object".into());
+                self.push_stack(VType::from_jtype(&result_ty));
+                return result_ty;
             }
             let result_ty = info.return_ty.clone();
             if result_ty != JType::Void {

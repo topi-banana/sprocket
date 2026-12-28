@@ -108,12 +108,12 @@ impl<'a> MethodGen<'a> {
         arg_types: &[JType],
     ) -> Option<MethodInfo> {
         let gty = self.intersection_member_gtype(receiver)?;
-        let mut candidates: Vec<MethodInfo> = Vec::new();
+        let mut candidates: Vec<(bool, MethodInfo)> = Vec::new();
         for candidate in self.gtype_candidates(&gty) {
             let JType::Object(candidate_name) = candidate else {
                 continue;
             };
-            let mut info = self
+            let Some(info) = self
                 .program
                 .resolve_method_for(
                     &candidate_name,
@@ -123,20 +123,36 @@ impl<'a> MethodGen<'a> {
                 )
                 .or_else(|| {
                     external_method_info(self.program, &candidate_name, name, arg_types, false)
-                })?;
-            info.owner = candidate_name;
-            candidates.push(info);
+                })
+            else {
+                continue;
+            };
+            let is_class = self
+                .program
+                .class_by_internal(&candidate_name)
+                .is_some_and(|class| class.flags & crate::model::ACC_INTERFACE == 0);
+            candidates.push((is_class, info));
         }
         if candidates.is_empty() {
             return None;
         }
-        let nongeneric: Vec<MethodInfo> = candidates
+        let class_candidates: Vec<(bool, MethodInfo)> = candidates
             .iter()
-            .filter(|info| !self.method_is_generic(info))
+            .filter(|(is_class, _)| *is_class)
             .cloned()
             .collect();
-        let pool = if nongeneric.is_empty() {
+        let pool = if class_candidates.is_empty() {
             candidates
+        } else {
+            class_candidates
+        };
+        let nongeneric: Vec<MethodInfo> = pool
+            .iter()
+            .filter(|(_, info)| !self.method_is_generic(info))
+            .map(|(_, info)| info.clone())
+            .collect();
+        let pool: Vec<MethodInfo> = if nongeneric.is_empty() {
+            pool.into_iter().map(|(_, info)| info).collect()
         } else {
             nongeneric
         };

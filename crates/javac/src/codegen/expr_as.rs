@@ -87,6 +87,18 @@ impl<'a> MethodGen<'a> {
                 self.convert_stack_line(&actual_source, &source, Some(expr.line()));
             }
             self.convert_stack_line(&source, target, Some(expr.line()));
+        } else if let Expr::Cast {
+            ty, extra_bounds, ..
+        } = expr
+            && !extra_bounds.is_empty()
+            && target.is_reference()
+            && core::iter::once(ty)
+                .chain(extra_bounds.iter())
+                .any(|bound| bound == target || self.program.is_assignable(bound, target))
+        {
+            if let Some(top) = self.stack.last_mut() {
+                *top = VType::from_jtype(target);
+            }
         } else {
             self.convert_stack_line(&actual_source, target, Some(expr.line()));
         }

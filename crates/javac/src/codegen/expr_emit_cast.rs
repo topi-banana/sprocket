@@ -19,7 +19,10 @@ impl<'a> MethodGen<'a> {
         let actual_source = self.emit_expr(expr);
         if !extra_bounds.is_empty() {
             for bound in extra_bounds {
-                if bound.is_reference() {
+                if bound.is_reference()
+                    && !self.program.is_assignable(&source_ty, bound)
+                    && !self.program.is_assignable(&actual_source, bound)
+                {
                     let target_descriptor = bound.descriptor();
                     let target_name = match bound {
                         JType::Object(name) => name.as_str(),
@@ -29,7 +32,10 @@ impl<'a> MethodGen<'a> {
                     self.emit_u2(0xc0, class_index);
                 }
             }
-            if ty.is_reference() {
+            if ty.is_reference()
+                && !self.program.is_assignable(&source_ty, ty)
+                && !self.program.is_assignable(&actual_source, ty)
+            {
                 let target_descriptor = ty.descriptor();
                 let target_name = match ty {
                     JType::Object(name) => name.as_str(),

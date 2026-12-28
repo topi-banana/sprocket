@@ -63,14 +63,15 @@ impl<'a> MethodGen<'a> {
         let semantic_ty = self.semantic_field_type(Some(&Expr::This(0)), &field);
         if op == AssignOp::Assign {
             let _ = self.emit_load_this_at_chain(chain);
-            self.emit_expr_as(rhs, &semantic_ty);
+            self.emit_expr_as(rhs, &field.ty);
             let index = self.pool.fieldref(&owner, &field.name, &descriptor);
             if !void_context {
-                self.stack_dup_x1_value(semantic_ty.is_wide());
+                self.stack_dup_x1_value(field.ty.is_wide());
             }
             self.emit_u2(0xb5, index);
             self.pop_stack();
             self.pop_stack();
+            return field.ty;
         } else {
             let index = self.pool.fieldref(&owner, &field.name, &descriptor);
             let boxed = semantic_ty.is_reference() && unboxed_type(&semantic_ty).is_some();
@@ -105,13 +106,14 @@ impl<'a> MethodGen<'a> {
         let semantic_ty = self.semantic_field_type(None, &field);
         if field.flags & ACC_STATIC != 0 {
             if op == AssignOp::Assign {
-                self.emit_expr_as(rhs, &semantic_ty);
+                self.emit_expr_as(rhs, &field.ty);
                 let index = self.pool.fieldref(&owner, &field.name, &descriptor);
                 if !void_context {
-                    self.stack_dup_value(semantic_ty.is_wide());
+                    self.stack_dup_value(field.ty.is_wide());
                 }
                 self.emit_u2(0xb3, index);
                 self.pop_stack();
+                return field.ty;
             } else {
                 let index = self.pool.fieldref(&owner, &field.name, &descriptor);
                 self.emit_field_read_semantic(true, index, &field, &semantic_ty);
@@ -128,14 +130,15 @@ impl<'a> MethodGen<'a> {
         if op == AssignOp::Assign {
             self.emit_op(0x2a);
             self.push_stack(self.current_this_vtype());
-            self.emit_expr_as(rhs, &semantic_ty);
+            self.emit_expr_as(rhs, &field.ty);
             let index = self.pool.fieldref(&owner, &field.name, &descriptor);
             if !void_context {
-                self.stack_dup_x1_value(semantic_ty.is_wide());
+                self.stack_dup_x1_value(field.ty.is_wide());
             }
             self.emit_u2(0xb5, index);
             self.pop_stack();
             self.pop_stack();
+            return field.ty;
         } else {
             let index = self.pool.fieldref(&owner, &field.name, &descriptor);
             let boxed = semantic_ty.is_reference() && unboxed_type(&semantic_ty).is_some();

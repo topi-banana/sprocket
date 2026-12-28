@@ -24,23 +24,31 @@ impl<'a> MethodGen<'a> {
     }
 
     pub(crate) fn emit_op(&mut self, opcode: u8) {
+        self.chain_fixed = false;
         self.flush_line();
+        let pc = self.code.len() as u32;
         self.code.push(opcode);
+        if matches!(opcode, 0xac..=0xb1 | 0xbf) {
+            self.terminators.push(pc);
+        }
     }
 
     pub(crate) fn emit_u1(&mut self, opcode: u8, arg: u8) {
+        self.chain_fixed = false;
         self.flush_line();
         self.code.push(opcode);
         self.code.push(arg);
     }
 
     pub(crate) fn emit_u2(&mut self, opcode: u8, arg: u16) {
+        self.chain_fixed = false;
         self.flush_line();
         self.code.push(opcode);
         self.code.extend_from_slice(&arg.to_be_bytes());
     }
 
     pub(crate) fn emit_ldc(&mut self, index: u16) {
+        self.chain_fixed = false;
         if index <= u8::MAX as u16 {
             self.emit_u1(0x12, index as u8);
         } else {

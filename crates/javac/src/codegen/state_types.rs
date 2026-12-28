@@ -38,7 +38,6 @@ pub(crate) struct Fixup {
     pub(crate) label: usize,
     pub(crate) break_goto: bool,
     pub(crate) switch_break: bool,
-    pub(crate) chain_follow: bool,
     pub(crate) no_chain: bool,
 }
 

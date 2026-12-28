@@ -54,6 +54,8 @@ pub(crate) fn collect_constant_refs(program: &Program, class: &ClassDecl) -> Vec
         loops: Vec::new(),
         local_visibility_floor: 0,
         pending_handlers: Vec::new(),
+        terminators: Vec::new(),
+        chain_fixed: false,
         finalizers: Vec::new(),
         this_initialized: true,
         this_init_pc: None,

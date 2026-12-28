@@ -36,6 +36,9 @@ impl<'a> MethodGen<'a> {
                     }
                 }
             }
+            if !to_clear.is_empty() {
+                self.chain_fixed = true;
+            }
             for (slot, size) in to_clear {
                 self.clear_defined_range(slot, size);
             }

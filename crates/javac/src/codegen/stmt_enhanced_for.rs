@@ -200,7 +200,12 @@ impl<'a> MethodGen<'a> {
             self.code.push(0);
             self.push_stack(VType::Object("java/lang/Object".into()));
             let actual_next_ty = JType::Object("java/lang/Object".into());
-            if element_ty != actual_next_ty {
+            if !is_var_type(var_ty) && !var_ty.is_reference() && source_element_ty.is_reference() {
+                if source_element_ty != actual_next_ty {
+                    self.convert_stack_line(&actual_next_ty, &source_element_ty, Some(*line));
+                }
+                self.convert_stack_line(&source_element_ty, &element_ty, Some(*line));
+            } else if element_ty != actual_next_ty {
                 self.convert_stack_line(&actual_next_ty, &element_ty, Some(*line));
             }
             self.emit_store(&element_ty, var_slot);

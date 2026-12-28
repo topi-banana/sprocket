@@ -73,18 +73,12 @@ impl<'a> MethodGen<'a> {
                                 self.program.class_by_internal(&class).is_some_and(|entry| {
                                     entry.flags & crate::model::ACC_INTERFACE != 0
                                 }) || crate::jdk_lookup::is_interface(&class);
-                            let capture_receiver = matches!(
-                                self.expr_gtype(receiver),
-                                GType::Wildcard { .. } | GType::TypeVar(_)
-                            );
                             let owner_is_applicable = info.owner == class
                                 || self.program.is_assignable(
                                     &JType::Object(class.clone()),
                                     &JType::Object(info.owner.clone()),
                                 );
-                            if info.owner == "java/lang/Object"
-                                && (!is_interface || capture_receiver)
-                            {
+                            if info.owner == "java/lang/Object" && !is_interface {
                                 "java/lang/Object".into()
                             } else if !owner_is_applicable
                                 && matches!(

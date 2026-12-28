@@ -1,5 +1,5 @@
 {
-  "commit": "7f2b260cd926fd0639f3ade9692d0d8ab3c58044b94bfac28419a1157a652cea",
+  "commit": "489724bd6d48d961ebb42a5de33dad369c82e3e21ed9fae119baf4846ab5415b",
   "compatible_files": [
     "4241573/T4241573.java",
     "4880220/T4880220.java",
@@ -344,6 +344,7 @@
     "T4994049/DeprecatedYES.java",
     "T5024091/T5024091.java",
     "T5048776.java",
+    "T5092545.java",
     "T5105890.java",
     "T6180021/Super.java",
     "T6227617.java",
@@ -1278,6 +1279,7 @@
     "generics/6487370/T6487370.java",
     "generics/6495506/A.java",
     "generics/6531075/T6531075.java",
+    "generics/6531090/T6531090a.java",
     "generics/6531090/T6531090b.java",
     "generics/6729401/T6729401.java",
     "generics/6956758/T6956758pos.java",
@@ -1320,6 +1322,7 @@
     "generics/InstanceOf3.java",
     "generics/LoadOrder.java",
     "generics/LowerBoundBottomTypeTest.java",
+    "generics/MissingBridge.java",
     "generics/MissingCast.java",
     "generics/MissingCast2.java",
     "generics/MultipleInheritance.java",
@@ -1337,6 +1340,7 @@
     "generics/T4695415.java",
     "generics/T4695847.java",
     "generics/T4711570.java",
+    "generics/T4711694.java",
     "generics/T4784207a.java",
     "generics/T5094318.java",
     "generics/T6391995.java",
@@ -1355,6 +1359,7 @@
     "generics/WrongNew.java",
     "generics/bridge1/A.java",
     "generics/bridges/AnonymousSubtypeOfRawSupertype.java",
+    "generics/bridges/ReorderedBoundsTest.java",
     "generics/bridges/VerifyNoBridgeLoopTest.java",
     "generics/classreader/HMember.java",
     "generics/diamond/6939780/T6939780.java",
@@ -2466,14 +2471,6 @@
       "sprocket_length": 708
     },
     {
-      "class": "T5092545$Inner.class",
-      "file": "T5092545.java",
-      "first_difference_offset": 9,
-      "openjdk_length": 555,
-      "outcome": "class_bytes_mismatch",
-      "sprocket_length": 498
-    },
-    {
       "class": "T6855236$CodeVisitor.class",
       "file": "T6855236.java",
       "first_difference_offset": 9,
@@ -2610,15 +2607,23 @@
       "sprocket_length": 893
     },
     {
-      "class": "T6531090a.class",
-      "file": "generics/6531090/T6531090a.java",
-      "first_difference_offset": 198,
-      "openjdk_length": 745,
+      "class": "T7034019a$C.class",
+      "file": "generics/7034019/T7034019a.java",
+      "first_difference_offset": 57,
+      "openjdk_length": 505,
       "outcome": "class_bytes_mismatch",
-      "sprocket_length": 751
+      "sprocket_length": 502
+    },
+    {
+      "class": "InnerInterface2/MyBuilder.class",
+      "file": "generics/InnerInterface2.java",
+      "first_difference_offset": 151,
+      "openjdk_length": 624,
+      "outcome": "class_bytes_mismatch",
+      "sprocket_length": 584
     }
   ],
-  "generated_at": "2026-12-28T04:18:10Z",
+  "generated_at": "2026-12-28T07:01:33Z",
   "jdk": {
     "version": "openjdk version \"27.0.1.1\" 2026-11-17"
   },
@@ -2636,13 +2641,13 @@
   "schema_version": 1,
   "summary": {
     "builtin_compiled": 2450,
-    "compatibility_rate": 0.982041,
-    "compatible": 2406,
+    "compatibility_rate": 0.984082,
+    "compatible": 2411,
     "compile_rate": 1.0,
     "outcomes": {
-      "class_bytes_mismatch": 44,
+      "class_bytes_mismatch": 39,
       "class_set_mismatch": 0,
-      "compatible": 2406,
+      "compatible": 2411,
       "compile_failed": 0,
       "compiler_crash": 0,
       "compiler_timeout": 0

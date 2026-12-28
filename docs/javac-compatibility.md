@@ -18,15 +18,15 @@ from the compatibility denominator.
 | `.java` files scanned | 5685 |
 | OpenJDK `javac` compiled | 2450 |
 | `sprocket-javac` compiled | 2450 (100.00%) |
-| **Byte-for-byte identical** | **2406 (98.20%)** |
-| Latest run | 2026-12-28T04:18:10Z · `7f2b260cd926` |
+| **Byte-for-byte identical** | **2411 (98.41%)** |
+| Latest run | 2026-12-28T07:01:33Z · `489724bd6d48` |
 
 ## Outcomes
 
 | Outcome | Files |
 | --- | ---: |
-| Byte-for-byte identical | 2406 |
-| Class bytes differ | 44 |
+| Byte-for-byte identical | 2411 |
+| Class bytes differ | 39 |
 | Class set differs | 0 |
 | Compile failed | 0 |
 | Compiler crash | 0 |
@@ -38,10 +38,10 @@ Rates use the OpenJDK-compiled file count as the denominator:
 - **Compatibility** — every emitted class file matches OpenJDK `javac` byte-for-byte.
 
 Full details and failure samples are recorded in `compat/latest.json`; history is
-stored in `compat/history.jsonl` (21 recorded run(s)).
+stored in `compat/history.jsonl` (22 recorded run(s)).
 
 <details>
-<summary>Byte-identical files (2406)</summary>
+<summary>Byte-identical files (2411)</summary>
 
 - `4241573/T4241573.java`
 - `4880220/T4880220.java`
@@ -144,6 +144,6 @@ stored in `compat/history.jsonl` (21 recorded run(s)).
 - `ArrayCast.java`
 - `BadBreak.java`
 
-... and 2306 more.
+... and 2311 more.
 
 </details>

@@ -74,7 +74,6 @@ impl<'a> MethodGen<'a> {
             for (index, fixup) in self.fixups.iter().enumerate() {
                 if self.code.get(fixup.branch_pc as usize).copied() != Some(0xa7)
                     || removals.contains(&fixup.branch_pc)
-                    || fixup.switch_break
                 {
                     continue;
                 }

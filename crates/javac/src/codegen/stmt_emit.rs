@@ -65,17 +65,12 @@ impl<'a> MethodGen<'a> {
                     let target = loops.break_label;
                     let depth = loops.finalizer_depth;
                     let scope_depth = loops.scope_depth;
-                    let is_switch = loops.is_switch;
                     self.clear_locals_below_scope(scope_depth);
                     self.unwind_finalizers(depth);
                     if !suppress_line {
                         self.set_line(*line);
                     }
-                    if is_switch {
-                        self.emit_switch_break_goto(target);
-                    } else {
-                        self.emit_break_goto(target);
-                    }
+                    self.emit_break_goto(target);
                     self.end_finalizer_gaps(depth);
                     self.reachable = false;
                 } else {

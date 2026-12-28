@@ -37,7 +37,6 @@ pub(crate) struct Fixup {
     pub(crate) branch_pc: u32,
     pub(crate) label: usize,
     pub(crate) break_goto: bool,
-    pub(crate) switch_break: bool,
     pub(crate) no_chain: bool,
 }
 
@@ -53,7 +52,6 @@ pub(crate) struct LoopContext {
     pub(crate) continue_label: Option<usize>,
     pub(crate) finalizer_depth: usize,
     pub(crate) scope_depth: usize,
-    pub(crate) is_switch: bool,
 }
 
 #[derive(Debug, Clone)]

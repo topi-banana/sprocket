@@ -1,5 +1,40 @@
 use super::*;
 
+fn collect_bridge_super_methods(
+    type_name: &str,
+    classes: &[ClassDecl],
+    out: &mut Vec<MethodDecl>,
+    depth: usize,
+) {
+    if depth > 64 {
+        return;
+    }
+    if let Some(owner) = find_class(classes, type_name) {
+        for method in owner.methods.iter().rev() {
+            if !method.is_constructor && method.flags & (ACC_STATIC | ACC_PRIVATE | 0x1000) == 0 {
+                out.push(method.clone());
+            }
+        }
+        for interface in &owner.interfaces {
+            collect_bridge_super_methods(interface, classes, out, depth + 1);
+        }
+        return;
+    }
+    if let Some(info) = crate::jdk_lookup::class_info(type_name) {
+        let mut sigs: Vec<&crate::jdk_lookup::MethodSig> =
+            crate::jdk_lookup::methods_of(type_name).collect();
+        sigs.sort_by_key(|sig| sig.order);
+        for sig in sigs.into_iter().rev() {
+            if sig.name != "<init>" && !sig.is_static {
+                out.push(jdk_method_decl(sig));
+            }
+        }
+        for interface in info.interfaces {
+            collect_bridge_super_methods(interface, classes, out, depth + 1);
+        }
+    }
+}
+
 pub(crate) fn compute_bridges(class: &ClassDecl, classes: &[ClassDecl]) -> Vec<MethodDecl> {
     let is_interface = class.flags & ACC_INTERFACE != 0;
     let mut super_methods: Vec<MethodDecl> = Vec::new();
@@ -75,7 +110,32 @@ pub(crate) fn compute_bridges(class: &ClassDecl, classes: &[ClassDecl]) -> Vec<M
         .filter(|method| !method.is_constructor && method.bridge.is_none())
         .cloned()
         .collect();
-    for super_method in super_methods.iter().chain(interface_methods.iter()) {
+    let mut ordered_super_methods: Vec<MethodDecl> = Vec::new();
+    let mut chain_name = class.super_name.clone();
+    let mut chain_guard = 0usize;
+    while !chain_name.is_empty() && chain_guard < 64 {
+        chain_guard += 1;
+        let next = if let Some(parent) = find_class(classes, &chain_name) {
+            collect_bridge_super_methods(&chain_name, classes, &mut ordered_super_methods, 0);
+            parent.super_name.clone()
+        } else if let Some(info) = crate::jdk_lookup::class_info(&chain_name) {
+            collect_bridge_super_methods(&chain_name, classes, &mut ordered_super_methods, 0);
+            if chain_name == "java/lang/Object" {
+                break;
+            }
+            info.super_name.to_string()
+        } else {
+            break;
+        };
+        chain_name = next;
+    }
+    if class.super_name == "java/lang/Object" {
+        collect_bridge_super_methods("java/lang/Object", classes, &mut ordered_super_methods, 0);
+    }
+    for interface in &class.interfaces {
+        collect_bridge_super_methods(interface, classes, &mut ordered_super_methods, 0);
+    }
+    for super_method in &ordered_super_methods {
         for target in &declared {
             if super_method.descriptor == target.descriptor {
                 continue;
@@ -209,7 +269,7 @@ pub(crate) fn compute_bridges(class: &ClassDecl, classes: &[ClassDecl]) -> Vec<M
         }
     }
     let mut result: Vec<MethodDecl> = Vec::new();
-    result.extend(declared_bridges.into_iter().rev());
+    result.extend(declared_bridges);
     result.extend(inherited_bridges);
     if class.flags & 0x0001 != 0
         && let Some(parent) = find_class(classes, &class.super_name)

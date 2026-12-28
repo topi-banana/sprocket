@@ -7,6 +7,20 @@ pub(crate) fn name_is_type_in_scope(name: &str, ctx: &ExtractContext<'_>) -> boo
     if ctx.resolver.declared.contains_key(name) || ctx.resolver.imports.contains_key(name) {
         return true;
     }
+    if !name.contains('.')
+        && ctx.resolver.wildcard_imports.iter().any(|prefix| {
+            let candidate = alloc::format!("{}/{}", prefix.replace('.', "/"), name);
+            crate::jdk_lookup::class_exists(&candidate)
+                || ctx
+                    .resolver
+                    .declared
+                    .values()
+                    .any(|value| value == &candidate)
+                || ctx.resolver.type_meta.contains_key(&candidate)
+        })
+    {
+        return true;
+    }
     if let Some(last) = ctx.current_class.rsplit('/').next() {
         if let Some(simple) = last.rsplit('$').next() {
             if simple == name {

@@ -113,6 +113,7 @@ pub(crate) fn jdk_method_decl(sig: &crate::jdk_lookup::MethodSig) -> MethodDecl 
         .filter(|name| !name.is_empty())
         .map(ToString::to_string)
         .collect();
+    let descriptor = format!("({}){}", sig.params, sig.ret);
     MethodDecl {
         name: sig.name.to_string(),
         flags,
@@ -123,8 +124,9 @@ pub(crate) fn jdk_method_decl(sig: &crate::jdk_lookup::MethodSig) -> MethodDecl 
         closing_line: 0,
         is_constructor: sig.name == "<init>",
         synthetic_default: false,
-        descriptor: format!("({}){}", sig.params, sig.ret),
-        signature: None,
+        signature: crate::jdk_generic::method_signature(sig.owner, sig.name, &descriptor)
+            .map(ToString::to_string),
+        descriptor,
         throws,
         annotations: Vec::new(),
         invisible_annotations: Vec::new(),

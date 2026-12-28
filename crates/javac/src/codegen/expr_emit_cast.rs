@@ -6,6 +6,7 @@ impl<'a> MethodGen<'a> {
         ty: &JType,
         extra_bounds: &[JType],
         expr: &Expr,
+        target_hint: Option<&JType>,
     ) -> JType {
         if let Expr::Call {
             callee, args, line, ..
@@ -32,12 +33,9 @@ impl<'a> MethodGen<'a> {
                     self.emit_u2(0xc0, class_index);
                 }
             }
-            if ty.is_reference()
-                && (source_ty == JType::Null
-                    || actual_source == JType::Null
-                    || (!self.program.is_assignable(&source_ty, ty)
-                        && !self.program.is_assignable(&actual_source, ty)))
-            {
+            let skip_primary =
+                target_hint.is_some_and(|target| extra_bounds.iter().any(|bound| bound == target));
+            if ty.is_reference() && !skip_primary {
                 let target_descriptor = ty.descriptor();
                 let target_name = match ty {
                     JType::Object(name) => name.as_str(),

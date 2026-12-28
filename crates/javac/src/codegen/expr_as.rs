@@ -77,6 +77,31 @@ impl<'a> MethodGen<'a> {
             self.emit_const_value(&coerced);
             return;
         }
+        if let Expr::Cast {
+            ty,
+            extra_bounds,
+            expr: inner,
+            ..
+        } = expr
+            && !extra_bounds.is_empty()
+        {
+            self.emit_cast_expr(ty, extra_bounds, inner, Some(target));
+            if target.is_reference() {
+                if core::iter::once(ty)
+                    .chain(extra_bounds.iter())
+                    .any(|bound| bound == target || self.program.is_assignable(bound, target))
+                {
+                    if let Some(top) = self.stack.last_mut() {
+                        *top = VType::from_jtype(target);
+                    }
+                } else {
+                    self.convert_stack_line(ty, target, Some(expr.line()));
+                }
+            } else {
+                self.convert_stack_line(ty, target, Some(expr.line()));
+            }
+            return;
+        }
         let actual_source = self.emit_expr(expr);
         if !target.is_reference()
             && actual_source.is_reference()

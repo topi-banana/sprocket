@@ -1,5 +1,5 @@
 {
-  "commit": "11c2506361c73109c3d6fffef12482cda1524fd3d8992e95a7ab75306e4d00b2",
+  "commit": "fd044188c224a01a9d00cbd90a4ed13fccd5c96fede92401e41456c32a3c020c",
   "compatible_files": [
     "4241573/T4241573.java",
     "4880220/T4880220.java",
@@ -676,6 +676,7 @@
     "api/TestJavacTask_Multiple.java",
     "api/TestJavacTask_ParseAttrGen.java",
     "api/TestSearchPaths.java",
+    "api/TestTreePath.java",
     "api/evalexpr/ByteArrayClassLoader.java",
     "api/file/MyStandardJavaFileManager.java",
     "api/guide/TestMe.java",
@@ -687,7 +688,6 @@
     "assert/Attach.java",
     "assert/Position.java",
     "binaryCompat/T1.java",
-    "boxing/BoxedForeach.java",
     "boxing/Boxing1.java",
     "boxing/Boxing4.java",
     "boxing/BoxingCaching.java",
@@ -1252,6 +1252,7 @@
     "foreach/SpecIterable.java",
     "foreach/StaticBlock.java",
     "foreach/SuperfluousAbstract.java",
+    "foreach/T6500701.java",
     "generics/4453032/InterfaceCast1.java",
     "generics/5066774/T5066774.java",
     "generics/5086027/T5086027pos.java",
@@ -1327,6 +1328,7 @@
     "generics/MissingCast2.java",
     "generics/MultipleInheritance.java",
     "generics/NameOrder.java",
+    "generics/ParenVerify.java",
     "generics/PermuteBound.java",
     "generics/PrimitiveClass.java",
     "generics/RawClient.java",
@@ -1499,6 +1501,7 @@
     "generics/inference/T8028503/PrimitiveTypeInBoundForMethodRefTest.java",
     "generics/inference/T8044546/CrashImplicitLambdaTest.java",
     "generics/inference/T8044546/NestedInvocationsTest.java",
+    "generics/odersky/BadTest2.java",
     "generics/odersky/Cell.java",
     "generics/odersky/List.java",
     "generics/parametricException/J.java",
@@ -2535,12 +2538,12 @@
       "sprocket_length": 3099
     },
     {
-      "class": "TestTreePath.class",
-      "file": "api/TestTreePath.java",
+      "class": "BoxedForeach.class",
+      "file": "boxing/BoxedForeach.java",
       "first_difference_offset": 9,
-      "openjdk_length": 4548,
+      "openjdk_length": 2589,
       "outcome": "class_bytes_mismatch",
-      "sprocket_length": 4590
+      "sprocket_length": 2638
     },
     {
       "class": "SwitchExpressions.class",
@@ -2596,15 +2599,7 @@
       "first_difference_offset": 9,
       "openjdk_length": 1255,
       "outcome": "class_bytes_mismatch",
-      "sprocket_length": 1260
-    },
-    {
-      "class": "T6500701.class",
-      "file": "foreach/T6500701.java",
-      "first_difference_offset": 9,
-      "openjdk_length": 867,
-      "outcome": "class_bytes_mismatch",
-      "sprocket_length": 893
+      "sprocket_length": 1257
     },
     {
       "class": "T7034019a$C.class",
@@ -2621,9 +2616,17 @@
       "openjdk_length": 624,
       "outcome": "class_bytes_mismatch",
       "sprocket_length": 584
+    },
+    {
+      "class": "T4711572.class",
+      "file": "generics/T4711572.java",
+      "first_difference_offset": 9,
+      "openjdk_length": 537,
+      "outcome": "class_bytes_mismatch",
+      "sprocket_length": 613
     }
   ],
-  "generated_at": "2026-12-28T11:24:42Z",
+  "generated_at": "2026-12-28T22:48:57Z",
   "jdk": {
     "version": "openjdk version \"27.0.1.1\" 2026-11-17"
   },
@@ -2640,19 +2643,19 @@
   },
   "schema_version": 1,
   "summary": {
-    "builtin_compiled": 2450,
-    "compatibility_rate": 0.984082,
-    "compatible": 2411,
+    "builtin_compiled": 2451,
+    "compatibility_rate": 0.984904,
+    "compatible": 2414,
     "compile_rate": 1.0,
     "outcomes": {
-      "class_bytes_mismatch": 39,
+      "class_bytes_mismatch": 37,
       "class_set_mismatch": 0,
-      "compatible": 2411,
+      "compatible": 2414,
       "compile_failed": 0,
       "compiler_crash": 0,
       "compiler_timeout": 0
     },
-    "reference_compiled": 2450,
+    "reference_compiled": 2451,
     "total_files": 5685
   }
 }

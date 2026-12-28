@@ -93,7 +93,16 @@ impl<'a> MethodGen<'a> {
             self.pop_scope();
             self.place_label(end);
         } else {
-            let iterable_gtype = self.expr_gtype(iterable);
+            let iterable_gtype = match iterable {
+                Expr::Cast {
+                    ty, extra_bounds, ..
+                } if !extra_bounds.is_empty() => {
+                    let mut bounds = alloc::vec![GType::from_jtype(ty)];
+                    bounds.extend(extra_bounds.iter().map(GType::from_jtype));
+                    GType::Intersection(bounds)
+                }
+                _ => self.expr_gtype(iterable),
+            };
             let iterable_element_gtype = self
                 .gtype_as_super_args(&iterable_gtype, "java/lang/Iterable")
                 .and_then(|args| args.into_iter().next())
@@ -109,13 +118,37 @@ impl<'a> MethodGen<'a> {
             } else {
                 var_ty.clone()
             };
-            let owner = match &iter_ty {
+            let erased_name = match &iter_ty {
                 JType::Object(name) => name.clone(),
                 _ => "java/lang/Iterable".into(),
             };
+            let erased_is_iterable = self.program.is_assignable(
+                &JType::Object(erased_name.clone()),
+                &JType::Object("java/lang/Iterable".into()),
+            );
+            let (owner, need_iterable_cast) = if erased_is_iterable {
+                (erased_name, false)
+            } else {
+                ("java/lang/Iterable".to_string(), true)
+            };
             self.set_line(*line);
             self.emit_expr_typed(iterable);
+            if need_iterable_cast {
+                let class_index = self.pool.class("java/lang/Iterable");
+                self.emit_u2(0xc0, class_index);
+                if let Some(top) = self.stack.last_mut() {
+                    *top = VType::Object("java/lang/Iterable".into());
+                }
+            }
             self.pop_stack();
+            let iterator_info = self
+                .program
+                .resolve_method_for(&owner, "iterator", &[], Some(&self.class.internal_name))
+                .or_else(|| external_method_info(self.program, &owner, "iterator", &[], false));
+            let iterator_descriptor = iterator_info.as_ref().map_or_else(
+                || "()Ljava/util/Iterator;".to_string(),
+                |info| info.descriptor.clone(),
+            );
             let iterator_ty = JType::Object("java/util/Iterator".into());
             let iterator_slot = self.allocate_slot(1);
             if external_is_interface(&owner)
@@ -127,14 +160,14 @@ impl<'a> MethodGen<'a> {
             {
                 let method =
                     self.pool
-                        .interface_methodref(&owner, "iterator", "()Ljava/util/Iterator;");
+                        .interface_methodref(&owner, "iterator", &iterator_descriptor);
                 self.emit_u2(0xb9, method);
                 self.code.push(1);
                 self.code.push(0);
             } else {
                 let method = self
                     .pool
-                    .methodref(&owner, "iterator", "()Ljava/util/Iterator;");
+                    .methodref(&owner, "iterator", &iterator_descriptor);
                 self.emit_u2(0xb6, method);
             }
             self.push_stack(VType::Object("java/util/Iterator".into()));

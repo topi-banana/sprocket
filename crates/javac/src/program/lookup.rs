@@ -160,6 +160,12 @@ impl Program {
                     .map_or(descriptor, |end| &descriptor[..=end])
                     .to_string()
             };
+            let signature_params_generic = |method: &MethodDecl| {
+                method.signature.as_deref().is_some_and(|signature| {
+                    let end = signature.find(')').unwrap_or(signature.len());
+                    signature[..end].contains('<')
+                })
+            };
             let preferred: Vec<&MethodDecl> = methods
                 .iter()
                 .copied()
@@ -167,7 +173,7 @@ impl Program {
                     method.signature.is_some()
                         || !methods.iter().any(|other| {
                             other.name == method.name
-                                && other.signature.is_some()
+                                && signature_params_generic(other)
                                 && param_prefix(&other.descriptor)
                                     == param_prefix(&method.descriptor)
                         })

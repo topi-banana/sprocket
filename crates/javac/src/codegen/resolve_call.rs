@@ -246,6 +246,18 @@ impl<'a> MethodGen<'a> {
                             };
                             return Some((info, kind));
                         }
+                        let receiver_parameterized = match self.expr_gtype(receiver) {
+                            GType::Object { args, .. } => !args.is_empty(),
+                            GType::TypeVar(name) => {
+                                self.type_bounds
+                                    .get(&name)
+                                    .is_some_and(|bound| match bound {
+                                        GType::Object { args, .. } => !args.is_empty(),
+                                        _ => false,
+                                    })
+                            }
+                            _ => false,
+                        };
                         if class == "java/lang/String" || class == "String" {
                             if let Some(info) = builtin_string_method(name, &arg_types) {
                                 return Some((info, CallKind::Virtual));
@@ -270,11 +282,12 @@ impl<'a> MethodGen<'a> {
                                 ));
                             }
                         }
-                        if let Some(info) = self.program.resolve_method_for(
+                        if let Some(info) = self.program.resolve_method_for_parameterized(
                             &class,
                             name,
                             &arg_types,
                             Some(&self.class.internal_name),
+                            receiver_parameterized,
                         ) {
                             let kind = if info.flags & ACC_STATIC != 0 {
                                 CallKind::Static

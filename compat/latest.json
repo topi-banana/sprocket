@@ -1,5 +1,5 @@
 {
-  "commit": "86afbdd488cd764d137192e202936d054354ca55f7d4753e761dca6f51ec51e9",
+  "commit": "7f2b260cd926fd0639f3ade9692d0d8ab3c58044b94bfac28419a1157a652cea",
   "compatible_files": [
     "4241573/T4241573.java",
     "4880220/T4880220.java",
@@ -356,6 +356,7 @@
     "T6266772.java",
     "T6294589.java",
     "T6304128.java",
+    "T6340549.java",
     "T6351767.java",
     "T6356217/T6356217.java",
     "T6356530/SerializableAbstractClassTest.java",
@@ -1410,6 +1411,7 @@
     "generics/inference/6273455/T6273455.java",
     "generics/inference/6278587/T6278587.java",
     "generics/inference/6278587/T6278587Neg.java",
+    "generics/inference/6302954/T6456971.java",
     "generics/inference/6302954/T6476073.java",
     "generics/inference/6302954/X.java",
     "generics/inference/6356673/T6365166.java",
@@ -2338,6 +2340,7 @@
     "varargs/BadSyntax2.java",
     "varargs/MethodHandleCrash.java",
     "varargs/T6746184.java",
+    "varargs/T7013865.java",
     "varargs/Varargs1.java",
     "varargs/VarargsOverride.java",
     "varargs/Warn1.java",
@@ -2469,14 +2472,6 @@
       "openjdk_length": 555,
       "outcome": "class_bytes_mismatch",
       "sprocket_length": 498
-    },
-    {
-      "class": "T6340549.class",
-      "file": "T6340549.java",
-      "first_difference_offset": 9,
-      "openjdk_length": 2941,
-      "outcome": "class_bytes_mismatch",
-      "sprocket_length": 2832
     },
     {
       "class": "T6855236$CodeVisitor.class",
@@ -2613,9 +2608,17 @@
       "openjdk_length": 867,
       "outcome": "class_bytes_mismatch",
       "sprocket_length": 893
+    },
+    {
+      "class": "T6531090a.class",
+      "file": "generics/6531090/T6531090a.java",
+      "first_difference_offset": 198,
+      "openjdk_length": 745,
+      "outcome": "class_bytes_mismatch",
+      "sprocket_length": 751
     }
   ],
-  "generated_at": "2026-12-28T00:31:00Z",
+  "generated_at": "2026-12-28T04:18:10Z",
   "jdk": {
     "version": "openjdk version \"27.0.1.1\" 2026-11-17"
   },
@@ -2633,13 +2636,13 @@
   "schema_version": 1,
   "summary": {
     "builtin_compiled": 2450,
-    "compatibility_rate": 0.980816,
-    "compatible": 2403,
+    "compatibility_rate": 0.982041,
+    "compatible": 2406,
     "compile_rate": 1.0,
     "outcomes": {
-      "class_bytes_mismatch": 47,
+      "class_bytes_mismatch": 44,
       "class_set_mismatch": 0,
-      "compatible": 2403,
+      "compatible": 2406,
       "compile_failed": 0,
       "compiler_crash": 0,
       "compiler_timeout": 0

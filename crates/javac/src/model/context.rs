@@ -18,6 +18,7 @@ pub(crate) struct ExtractContext<'a> {
     pub local_types: BTreeMap<String, String>,
     pub generic_enclosing_classes: BTreeSet<String>,
     pub type_supers: BTreeMap<String, (String, Vec<String>)>,
+    pub enclosing_type_args: BTreeMap<String, String>,
     pub class_stack: Vec<(String, u32, bool, bool)>,
     pub in_ctor_prologue: bool,
 }

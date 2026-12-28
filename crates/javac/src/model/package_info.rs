@@ -36,6 +36,7 @@ pub(crate) fn add_package_info(
             local_types: BTreeMap::new(),
             generic_enclosing_classes: BTreeSet::new(),
             type_supers: BTreeMap::new(),
+            enclosing_type_args: BTreeMap::new(),
             class_stack: Vec::new(),
             in_ctor_prologue: false,
         };

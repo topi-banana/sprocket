@@ -13,13 +13,20 @@ fn gtype_alpha_eq(
         (
             GType::Object {
                 name: an,
-                args: aa,
+                args: left_args,
             },
             GType::Object {
                 name: bn,
-                args: ba,
+                args: right_args,
             },
-        ) => an == bn && aa.len() == ba.len() && aa.iter().zip(ba).all(|(a, b)| gtype_alpha_eq(a, b, left_map, right_map)),
+        ) => {
+            an == bn
+                && left_args.len() == right_args.len()
+                && left_args
+                    .iter()
+                    .zip(right_args)
+                    .all(|(a, b)| gtype_alpha_eq(a, b, left_map, right_map))
+        }
         (GType::Array(a), GType::Array(b)) => gtype_alpha_eq(a, b, left_map, right_map),
         (GType::TypeVar(a), GType::TypeVar(b)) => match (left_map.get(a), right_map.get(b)) {
             (Some(x), Some(y)) => x == y,
@@ -27,8 +34,14 @@ fn gtype_alpha_eq(
             _ => false,
         },
         (
-            GType::Wildcard { upper: au, lower: al },
-            GType::Wildcard { upper: bu, lower: bl },
+            GType::Wildcard {
+                upper: au,
+                lower: al,
+            },
+            GType::Wildcard {
+                upper: bu,
+                lower: bl,
+            },
         ) => {
             gtype_alpha_eq(au, bu, left_map, right_map)
                 && match (al, bl) {
@@ -40,18 +53,16 @@ fn gtype_alpha_eq(
         (GType::Intersection(a), GType::Intersection(b)) => {
             a.len() == b.len()
                 && a.iter().all(|left_bound| {
-                    b.iter()
-                        .any(|right_bound| gtype_alpha_eq(left_bound, right_bound, left_map, right_map))
+                    b.iter().any(|right_bound| {
+                        gtype_alpha_eq(left_bound, right_bound, left_map, right_map)
+                    })
                 })
         }
         _ => false,
     }
 }
 
-pub(crate) fn signatures_override_equiv(
-    bridge: &MethodDecl,
-    target: &MethodDecl,
-) -> bool {
+pub(crate) fn signatures_override_equiv(bridge: &MethodDecl, target: &MethodDecl) -> bool {
     let (Some(bridge_sig), Some(target_sig)) = (&bridge.signature, &target.signature) else {
         return false;
     };
@@ -268,9 +279,9 @@ fn gtype_contains_any_typevar(gty: &crate::generic::GType, names: &[String]) -> 
     use crate::generic::GType;
     match gty {
         GType::TypeVar(name) => names.iter().any(|item| item == name),
-        GType::Object { args, .. } => {
-            args.iter().any(|arg| gtype_contains_any_typevar(arg, names))
-        }
+        GType::Object { args, .. } => args
+            .iter()
+            .any(|arg| gtype_contains_any_typevar(arg, names)),
         GType::Array(element) => gtype_contains_any_typevar(element, names),
         GType::Wildcard { upper, lower } => {
             gtype_contains_any_typevar(upper, names)

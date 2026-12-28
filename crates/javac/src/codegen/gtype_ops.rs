@@ -159,7 +159,10 @@ impl<'a> MethodGen<'a> {
         match (&from, &to) {
             (GType::Primitive(left), GType::Primitive(right)) => left == right,
             (GType::Object { name: left, .. }, GType::Object { name: right, .. }) => {
-                left == right || self.program.is_assignable(&JType::Object(left.clone()), &JType::Object(right.clone()))
+                left == right
+                    || self
+                        .program
+                        .is_assignable(&JType::Object(left.clone()), &JType::Object(right.clone()))
             }
             _ => {
                 let left = from.erase(&self.type_bounds);

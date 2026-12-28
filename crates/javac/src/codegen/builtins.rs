@@ -23,10 +23,9 @@ pub(crate) fn builtin_print_stream(name: &str, args: &[JType]) -> Option<MethodI
                 "(Ljava/lang/String;)V",
                 JType::Object("java/lang/String".into()),
             ),
-            JType::Array(element) if **element == JType::Char => (
-                "([C)V",
-                JType::Array(Box::new(JType::Char)),
-            ),
+            JType::Array(element) if **element == JType::Char => {
+                ("([C)V", JType::Array(Box::new(JType::Char)))
+            }
             _ => (
                 "(Ljava/lang/Object;)V",
                 JType::Object("java/lang/Object".into()),

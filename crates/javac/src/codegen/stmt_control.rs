@@ -105,7 +105,7 @@ impl<'a> MethodGen<'a> {
             self.emit_stmt(body);
             self.loops.pop();
             if self.reachable {
-                self.emit_goto_no_chain(head);
+                self.emit_goto_try_exit(head);
             }
         }
         self.place_label(end);

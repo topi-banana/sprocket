@@ -176,9 +176,16 @@ pub(crate) fn collect_imports(
                     .static_wildcard_imports
                     .push(normalize_import_path(prefix, declared));
             } else if let Some((owner, simple)) = text.rsplit_once('.') {
+                let normalized = normalize_import_path(owner, declared);
+                let nested = format!("{normalized}${simple}");
+                if crate::jdk_lookup::class_exists(&nested)
+                    || declared.values().any(|value| value == &nested)
+                {
+                    resolver.imports.insert(simple.to_string(), nested);
+                }
                 resolver
                     .static_imports
-                    .insert(simple.to_string(), normalize_import_path(owner, declared));
+                    .insert(simple.to_string(), normalized);
             }
             continue;
         }

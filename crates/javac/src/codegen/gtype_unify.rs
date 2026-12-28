@@ -71,7 +71,14 @@ impl<'a> MethodGen<'a> {
                 if target_mode && bindings.contains_key(name) {
                     return;
                 }
-                let value = box_gtype(actual);
+                let value = if matches!(actual, GType::Null) {
+                    bounds
+                        .get(name)
+                        .cloned()
+                        .unwrap_or_else(|| GType::object("java/lang/Object"))
+                } else {
+                    box_gtype(actual)
+                };
                 if let Some(existing) = bindings.get(name).cloned() {
                     if matches!(existing, GType::TypeVar(_)) && !matches!(value, GType::TypeVar(_))
                     {

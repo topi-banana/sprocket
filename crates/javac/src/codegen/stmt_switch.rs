@@ -134,11 +134,13 @@ impl<'a> MethodGen<'a> {
             }
             self.emit_switch_instruction(&keyed, &case_labels, default_label);
         }
+        let scope_depth = self.scopes.len();
+        self.push_scope();
         self.loops.push(LoopContext {
             break_label: end,
             continue_label: None,
             finalizer_depth: self.finalizers.len(),
-            scope_depth: self.scopes.len(),
+            scope_depth,
             is_switch: true,
         });
         for (index, case) in cases.iter().enumerate() {
@@ -165,6 +167,7 @@ impl<'a> MethodGen<'a> {
             }
         }
         self.loops.pop();
+        self.pop_scope();
         self.place_label(end);
     }
 }

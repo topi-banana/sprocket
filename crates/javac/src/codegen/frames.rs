@@ -90,6 +90,21 @@ impl<'a> MethodGen<'a> {
             if let Some(nested) = self.resolve_member_type_name(name) {
                 return Some(nested);
             }
+            let mut outer = self.class.outer.clone();
+            let mut guard = 0;
+            while let Some(outer_name) = outer {
+                guard += 1;
+                if guard > 32 {
+                    break;
+                }
+                let Some(outer_class) = self.program.class_by_internal(&outer_name) else {
+                    break;
+                };
+                if outer_class.name == name {
+                    return Some(outer_class.internal_name.clone());
+                }
+                outer = outer_class.outer.clone();
+            }
         }
         resolve_type_name(
             &self.class.imports,

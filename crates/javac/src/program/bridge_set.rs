@@ -20,7 +20,10 @@ pub(crate) fn compute_bridges(class: &ClassDecl, classes: &[ClassDecl]) -> Vec<M
             current = parent.super_name.clone();
         } else if let Some(info) = crate::jdk_lookup::class_info(&current) {
             extra_interfaces.extend(info.interfaces.iter().map(|value| (*value).to_string()));
-            for sig in crate::jdk_lookup::methods_of(&current) {
+            let mut sigs: Vec<&crate::jdk_lookup::MethodSig> =
+                crate::jdk_lookup::methods_of(&current).collect();
+            sigs.sort_by_key(|sig| sig.order);
+            for sig in sigs {
                 if sig.name != "<init>" && !sig.is_static {
                     super_methods.push(jdk_method_decl(sig));
                 }
@@ -64,7 +67,7 @@ pub(crate) fn compute_bridges(class: &ClassDecl, classes: &[ClassDecl]) -> Vec<M
         }
     }
     let mut seen: Vec<(String, String)> = Vec::new();
-    let mut declared_groups: Vec<Vec<MethodDecl>> = Vec::new();
+    let mut declared_bridges: Vec<MethodDecl> = Vec::new();
     let mut inherited_bridges: Vec<MethodDecl> = Vec::new();
     let declared: Vec<MethodDecl> = class
         .methods
@@ -72,9 +75,8 @@ pub(crate) fn compute_bridges(class: &ClassDecl, classes: &[ClassDecl]) -> Vec<M
         .filter(|method| !method.is_constructor && method.bridge.is_none())
         .cloned()
         .collect();
-    for target in &declared {
-        let mut group = Vec::new();
-        for super_method in super_methods.iter().chain(interface_methods.iter()) {
+    for super_method in super_methods.iter().chain(interface_methods.iter()) {
+        for target in &declared {
             if super_method.descriptor == target.descriptor {
                 continue;
             }
@@ -82,7 +84,7 @@ pub(crate) fn compute_bridges(class: &ClassDecl, classes: &[ClassDecl]) -> Vec<M
                 let key = (super_method.name.clone(), super_method.descriptor.clone());
                 if !seen.contains(&key) {
                     seen.push(key);
-                    group.push(make_bridge(
+                    declared_bridges.push(make_bridge(
                         class,
                         super_method,
                         target,
@@ -92,9 +94,6 @@ pub(crate) fn compute_bridges(class: &ClassDecl, classes: &[ClassDecl]) -> Vec<M
                     ));
                 }
             }
-        }
-        if !group.is_empty() {
-            declared_groups.push(group);
         }
     }
     for super_method in &interface_methods {
@@ -210,9 +209,7 @@ pub(crate) fn compute_bridges(class: &ClassDecl, classes: &[ClassDecl]) -> Vec<M
         }
     }
     let mut result: Vec<MethodDecl> = Vec::new();
-    for group in declared_groups.into_iter().rev() {
-        result.extend(group);
-    }
+    result.extend(declared_bridges.into_iter().rev());
     result.extend(inherited_bridges);
     if class.flags & 0x0001 != 0
         && let Some(parent) = find_class(classes, &class.super_name)

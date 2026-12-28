@@ -76,7 +76,10 @@ pub(crate) fn collect_interface_methods(
         return;
     }
     if let Some(info) = crate::jdk_lookup::class_info(interface_name) {
-        for sig in crate::jdk_lookup::methods_of(interface_name) {
+        let mut sigs: Vec<&crate::jdk_lookup::MethodSig> =
+            crate::jdk_lookup::methods_of(interface_name).collect();
+        sigs.sort_by_key(|sig| sig.order);
+        for sig in sigs {
             if sig.name != "<init>" && !sig.is_static {
                 out.push(jdk_method_decl(sig));
             }

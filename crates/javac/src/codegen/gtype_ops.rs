@@ -133,18 +133,55 @@ impl<'a> MethodGen<'a> {
             other => other.clone(),
         }
     }
+    pub(crate) fn gtype_is_subtype(&self, from: &GType, to: &GType) -> bool {
+        let from = self.unwrap_bound_gtype(from);
+        let to = self.unwrap_bound_gtype(to);
+        if from == to {
+            return true;
+        }
+        if let GType::Intersection(bounds) = &to {
+            return bounds
+                .iter()
+                .all(|bound| self.gtype_is_subtype(&from, bound));
+        }
+        if let GType::Intersection(bounds) = &from {
+            return bounds.iter().any(|bound| self.gtype_is_subtype(bound, &to));
+        }
+        if let GType::TypeVar(name) = &from {
+            return match self.type_bounds.get(name) {
+                Some(bound) => self.gtype_is_subtype(bound, &to),
+                None => self.gtype_is_subtype(&GType::object("java/lang/Object"), &to),
+            };
+        }
+        if matches!(to, GType::TypeVar(_)) {
+            return false;
+        }
+        match (&from, &to) {
+            (GType::Primitive(left), GType::Primitive(right)) => left == right,
+            (GType::Object { name: left, .. }, GType::Object { name: right, .. }) => {
+                left == right || self.program.is_assignable(&JType::Object(left.clone()), &JType::Object(right.clone()))
+            }
+            _ => {
+                let left = from.erase(&self.type_bounds);
+                let right = to.erase(&self.type_bounds);
+                if left == right {
+                    return true;
+                }
+                if from.is_reference() && to.is_reference() {
+                    self.program.is_assignable(&left, &right)
+                } else {
+                    false
+                }
+            }
+        }
+    }
     pub(crate) fn intersect_gtypes(&self, left: &GType, right: &GType) -> GType {
         let left_bound = self.unwrap_bound_gtype(left);
         let right_bound = self.unwrap_bound_gtype(right);
-        let left_ty = left_bound.erase(&self.type_bounds);
-        let right_ty = right_bound.erase(&self.type_bounds);
-        if left_ty == right_ty {
+        if self.gtype_is_subtype(&left_bound, &right_bound) {
             return left_bound;
         }
-        if self.program.is_assignable(&left_ty, &right_ty) {
-            return left_bound;
-        }
-        if self.program.is_assignable(&right_ty, &left_ty) {
+        if self.gtype_is_subtype(&right_bound, &left_bound) {
             return right_bound;
         }
         let mut bounds = Vec::new();

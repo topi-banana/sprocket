@@ -1,5 +1,100 @@
 use super::*;
 
+fn gtype_alpha_eq(
+    left: &crate::generic::GType,
+    right: &crate::generic::GType,
+    left_map: &BTreeMap<String, usize>,
+    right_map: &BTreeMap<String, usize>,
+) -> bool {
+    use crate::generic::GType;
+    match (left, right) {
+        (GType::Void, GType::Void) | (GType::Null, GType::Null) => true,
+        (GType::Primitive(a), GType::Primitive(b)) => a == b,
+        (
+            GType::Object {
+                name: an,
+                args: aa,
+            },
+            GType::Object {
+                name: bn,
+                args: ba,
+            },
+        ) => an == bn && aa.len() == ba.len() && aa.iter().zip(ba).all(|(a, b)| gtype_alpha_eq(a, b, left_map, right_map)),
+        (GType::Array(a), GType::Array(b)) => gtype_alpha_eq(a, b, left_map, right_map),
+        (GType::TypeVar(a), GType::TypeVar(b)) => match (left_map.get(a), right_map.get(b)) {
+            (Some(x), Some(y)) => x == y,
+            (None, None) => a == b,
+            _ => false,
+        },
+        (
+            GType::Wildcard { upper: au, lower: al },
+            GType::Wildcard { upper: bu, lower: bl },
+        ) => {
+            gtype_alpha_eq(au, bu, left_map, right_map)
+                && match (al, bl) {
+                    (Some(a), Some(b)) => gtype_alpha_eq(a, b, left_map, right_map),
+                    (None, None) => true,
+                    _ => false,
+                }
+        }
+        (GType::Intersection(a), GType::Intersection(b)) => {
+            a.len() == b.len()
+                && a.iter().all(|left_bound| {
+                    b.iter()
+                        .any(|right_bound| gtype_alpha_eq(left_bound, right_bound, left_map, right_map))
+                })
+        }
+        _ => false,
+    }
+}
+
+pub(crate) fn signatures_override_equiv(
+    bridge: &MethodDecl,
+    target: &MethodDecl,
+) -> bool {
+    let (Some(bridge_sig), Some(target_sig)) = (&bridge.signature, &target.signature) else {
+        return false;
+    };
+    let bridge_generic = crate::generic::parse_method_signature(bridge_sig);
+    let target_generic = crate::generic::parse_method_signature(target_sig);
+    if bridge_generic.type_params.len() != target_generic.type_params.len() {
+        return false;
+    }
+    let bridge_map: BTreeMap<String, usize> = bridge_generic
+        .type_params
+        .iter()
+        .enumerate()
+        .map(|(index, (name, _))| (name.clone(), index))
+        .collect();
+    let target_map: BTreeMap<String, usize> = target_generic
+        .type_params
+        .iter()
+        .enumerate()
+        .map(|(index, (name, _))| (name.clone(), index))
+        .collect();
+    for ((_, left_bound), (_, right_bound)) in bridge_generic
+        .type_params
+        .iter()
+        .zip(&target_generic.type_params)
+    {
+        if !gtype_alpha_eq(left_bound, right_bound, &bridge_map, &target_map) {
+            return false;
+        }
+    }
+    bridge_generic.params.len() == target_generic.params.len()
+        && bridge_generic
+            .params
+            .iter()
+            .zip(&target_generic.params)
+            .all(|(left, right)| gtype_alpha_eq(left, right, &bridge_map, &target_map))
+        && gtype_alpha_eq(
+            &bridge_generic.ret,
+            &target_generic.ret,
+            &bridge_map,
+            &target_map,
+        )
+}
+
 pub(crate) fn method_compatible(
     bridge: &MethodDecl,
     target: &MethodDecl,
@@ -13,6 +108,9 @@ pub(crate) fn method_compatible(
     }
     if target.flags & ACC_PRIVATE != 0 {
         return false;
+    }
+    if signatures_override_equiv(bridge, target) {
+        return true;
     }
     let params_ok = bridge
         .params
@@ -166,6 +264,68 @@ pub(crate) fn make_accessibility_bridge(
     }
 }
 
+fn gtype_contains_any_typevar(gty: &crate::generic::GType, names: &[String]) -> bool {
+    use crate::generic::GType;
+    match gty {
+        GType::TypeVar(name) => names.iter().any(|item| item == name),
+        GType::Object { args, .. } => {
+            args.iter().any(|arg| gtype_contains_any_typevar(arg, names))
+        }
+        GType::Array(element) => gtype_contains_any_typevar(element, names),
+        GType::Wildcard { upper, lower } => {
+            gtype_contains_any_typevar(upper, names)
+                || lower
+                    .as_ref()
+                    .is_some_and(|lower| gtype_contains_any_typevar(lower, names))
+        }
+        GType::Intersection(bounds) => bounds
+            .iter()
+            .any(|bound| gtype_contains_any_typevar(bound, names)),
+        _ => false,
+    }
+}
+
+fn class_method_uses_class_typevar(method: &MethodDecl, classes: &[ClassDecl]) -> bool {
+    let Some(signature) = &method.signature else {
+        return false;
+    };
+    let Some(declaring) = classes.iter().find(|class| {
+        class
+            .methods
+            .iter()
+            .any(|candidate| core::ptr::eq(candidate, method))
+    }) else {
+        return false;
+    };
+    let Some(class_signature) = &declaring.signature else {
+        return false;
+    };
+    let class_generic = crate::generic::parse_class_signature(class_signature);
+    let method_generic = crate::generic::parse_method_signature(signature);
+    if method_generic.type_params.is_empty() && class_generic.type_params.is_empty() {
+        return false;
+    }
+    let method_param_names: Vec<String> = method_generic
+        .type_params
+        .iter()
+        .map(|(name, _)| name.clone())
+        .collect();
+    let relevant_class_names: Vec<String> = class_generic
+        .type_params
+        .iter()
+        .map(|(name, _)| name.clone())
+        .filter(|name| !method_param_names.contains(name))
+        .collect();
+    if relevant_class_names.is_empty() {
+        return false;
+    }
+    method_generic
+        .params
+        .iter()
+        .chain(core::iter::once(&method_generic.ret))
+        .any(|gty| gtype_contains_any_typevar(gty, &relevant_class_names))
+}
+
 pub(crate) fn class_method_overrides_interface(
     class_method: &MethodDecl,
     interface_method: &MethodDecl,
@@ -184,7 +344,21 @@ pub(crate) fn class_method_overrides_interface(
         .zip(&interface_method.params)
         .all(|(left, right)| left.ty == right.ty)
     {
-        return false;
+        let generic_bridge = class_method_uses_class_typevar(class_method, classes)
+            && class_method
+                .params
+                .iter()
+                .zip(&interface_method.params)
+                .all(|(left, right)| {
+                    left.ty == right.ty
+                        || (left.ty.is_reference()
+                            && right.ty.is_reference()
+                            && (is_subtype(&right.ty, &left.ty, classes)
+                                || is_subtype(&left.ty, &right.ty, classes)))
+                });
+        if !generic_bridge {
+            return false;
+        }
     }
     if class_method.return_ty == interface_method.return_ty {
         return true;

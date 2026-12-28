@@ -18,15 +18,15 @@ from the compatibility denominator.
 | `.java` files scanned | 5685 |
 | OpenJDK `javac` compiled | 2450 |
 | `sprocket-javac` compiled | 2450 (100.00%) |
-| **Byte-for-byte identical** | **2391 (97.59%)** |
-| Latest run | 2026-12-27T12:12:16Z · `cd0513417f02` |
+| **Byte-for-byte identical** | **2403 (98.08%)** |
+| Latest run | 2026-12-28T00:31:00Z · `86afbdd488cd` |
 
 ## Outcomes
 
 | Outcome | Files |
 | --- | ---: |
-| Byte-for-byte identical | 2391 |
-| Class bytes differ | 59 |
+| Byte-for-byte identical | 2403 |
+| Class bytes differ | 47 |
 | Class set differs | 0 |
 | Compile failed | 0 |
 | Compiler crash | 0 |
@@ -38,10 +38,10 @@ Rates use the OpenJDK-compiled file count as the denominator:
 - **Compatibility** — every emitted class file matches OpenJDK `javac` byte-for-byte.
 
 Full details and failure samples are recorded in `compat/latest.json`; history is
-stored in `compat/history.jsonl` (19 recorded run(s)).
+stored in `compat/history.jsonl` (20 recorded run(s)).
 
 <details>
-<summary>Byte-identical files (2391)</summary>
+<summary>Byte-identical files (2403)</summary>
 
 - `4241573/T4241573.java`
 - `4880220/T4880220.java`
@@ -64,6 +64,7 @@ stored in `compat/history.jsonl` (19 recorded run(s)).
 - `6390045/T6390045b.java`
 - `6394683/B.java`
 - `6394683/T6394683.java`
+- `6400872/T6400872.java`
 - `6402516/A.java`
 - `6402516/TestClass.java`
 - `6402516/TestLocalElements.java`
@@ -97,6 +98,7 @@ stored in `compat/history.jsonl` (19 recorded run(s)).
 - `7003595/T7003595b.java`
 - `7023703/T7023703pos.java`
 - `7079713/TestCircularClassfile.java`
+- `7118412/ShadowingTest.java`
 - `7129225/Anno.java`
 - `7142086/T7142086.java`
 - `7144981/IgnoreIgnorableCharactersInInput.java`
@@ -141,9 +143,7 @@ stored in `compat/history.jsonl` (19 recorded run(s)).
 - `AnonymousType.java`
 - `ArrayCast.java`
 - `BadBreak.java`
-- `BadOptimization/DeadCode1.java`
-- `BadOptimization/DeadCode2.java`
 
-... and 2291 more.
+... and 2303 more.
 
 </details>

@@ -1,5 +1,5 @@
 {
-  "commit": "cd0513417f0237d138ace42ba66bc56498468f52359a5cbf17b28967d7aa42ad",
+  "commit": "86afbdd488cd764d137192e202936d054354ca55f7d4753e761dca6f51ec51e9",
   "compatible_files": [
     "4241573/T4241573.java",
     "4880220/T4880220.java",
@@ -22,6 +22,7 @@
     "6390045/T6390045b.java",
     "6394683/B.java",
     "6394683/T6394683.java",
+    "6400872/T6400872.java",
     "6402516/A.java",
     "6402516/TestClass.java",
     "6402516/TestLocalElements.java",
@@ -55,6 +56,7 @@
     "7003595/T7003595b.java",
     "7023703/T7023703pos.java",
     "7079713/TestCircularClassfile.java",
+    "7118412/ShadowingTest.java",
     "7129225/Anno.java",
     "7142086/T7142086.java",
     "7144981/IgnoreIgnorableCharactersInInput.java",
@@ -157,6 +159,9 @@
     "DefiniteAssignment/DefAssignAfterThis_2.java",
     "DefiniteAssignment/DefAssignBoolean/DefAssignBoolean_11.java",
     "DefiniteAssignment/DefAssignBoolean/DefAssignBoolean_12.java",
+    "DefiniteAssignment/DefAssignBoolean/DefAssignBoolean_13.java",
+    "DefiniteAssignment/DefAssignBoolean/DefAssignBoolean_14.java",
+    "DefiniteAssignment/DefAssignBoolean/DefAssignCond.java",
     "DefiniteAssignment/DefAssignBoolean/DefAssignConstantBoolean.java",
     "DefiniteAssignment/DefAssignNestedArg.java",
     "DefiniteAssignment/StaticFinalNestedClass.java",
@@ -270,6 +275,7 @@
     "OverrideChecks/T6399361.java",
     "PackageClassClash/PackageClassClash.java",
     "Paths/6638501/HelloLib/test/HelloImpl.java",
+    "Paths/6638501/JarFromManifestFailure.java",
     "Paths/6638501/WsCompileExample.java",
     "Paths/Help.java",
     "PrivateLocalConstructor.java",
@@ -342,6 +348,7 @@
     "T6180021/Super.java",
     "T6227617.java",
     "T6231246/T6231246.java",
+    "T6232928.java",
     "T6232928/package-info.java",
     "T6241723.java",
     "T6245591.java",
@@ -380,6 +387,7 @@
     "T6977800.java",
     "T6999210.java",
     "T7040104.java",
+    "T7040592/CoerceNullToMoreSpecificTypeTest.java",
     "T7090499.java",
     "T7120266.java",
     "T7126754.java",
@@ -642,6 +650,7 @@
     "api/T6265137.java",
     "api/T6306137.java",
     "api/T6357331.java",
+    "api/T6397104.java",
     "api/T6400205.java",
     "api/T6400207.java",
     "api/T6407011.java",
@@ -803,6 +812,7 @@
     "depOverrides/doccomment/Test3.java",
     "diags/DiagnosticRewriterTest3.java",
     "diags/DocCommentProcessor.java",
+    "diags/HTMLWriter.java",
     "diags/MessageFile.java",
     "diags/examples/AddExportsWithRelease.java",
     "diags/examples/AddOpensIgnored.java",
@@ -1483,6 +1493,7 @@
     "generics/inference/T8044546/CrashImplicitLambdaTest.java",
     "generics/inference/T8044546/NestedInvocationsTest.java",
     "generics/odersky/Cell.java",
+    "generics/odersky/List.java",
     "generics/parametricException/J.java",
     "generics/parametricException/ParametricException.java",
     "generics/rare/Rare1.java",
@@ -2058,6 +2069,7 @@
     "parser/ExtraSemiTest.java",
     "parser/SingleCommaAnnotationValue.java",
     "parser/StringFoldingPosTest.java",
+    "parser/StringFoldingTest.java",
     "patterns/BindingPatternVarTypeModel.java",
     "patterns/BindingsTest1.java",
     "patterns/ConstantLocalPatternVerifyError.java",
@@ -2408,23 +2420,7 @@
       "first_difference_offset": 975,
       "openjdk_length": 1815,
       "outcome": "class_bytes_mismatch",
-      "sprocket_length": 1804
-    },
-    {
-      "class": "T6400872.class",
-      "file": "6400872/T6400872.java",
-      "first_difference_offset": 5511,
-      "openjdk_length": 6369,
-      "outcome": "class_bytes_mismatch",
-      "sprocket_length": 6361
-    },
-    {
-      "class": "ShadowingTest.class",
-      "file": "7118412/ShadowingTest.java",
-      "first_difference_offset": 4096,
-      "openjdk_length": 5653,
-      "outcome": "class_bytes_mismatch",
-      "sprocket_length": 5654
+      "sprocket_length": 1800
     },
     {
       "class": "DALoop1.class",
@@ -2433,30 +2429,6 @@
       "openjdk_length": 532,
       "outcome": "class_bytes_mismatch",
       "sprocket_length": 533
-    },
-    {
-      "class": "DefAssignBoolean_13.class",
-      "file": "DefiniteAssignment/DefAssignBoolean/DefAssignBoolean_13.java",
-      "first_difference_offset": 288,
-      "openjdk_length": 442,
-      "outcome": "class_bytes_mismatch",
-      "sprocket_length": 443
-    },
-    {
-      "class": "DefAssignBoolean_14.class",
-      "file": "DefiniteAssignment/DefAssignBoolean/DefAssignBoolean_14.java",
-      "first_difference_offset": 288,
-      "openjdk_length": 443,
-      "outcome": "class_bytes_mismatch",
-      "sprocket_length": 473
-    },
-    {
-      "class": "DefAssignCond.class",
-      "file": "DefiniteAssignment/DefAssignBoolean/DefAssignCond.java",
-      "first_difference_offset": 251,
-      "openjdk_length": 365,
-      "outcome": "class_bytes_mismatch",
-      "sprocket_length": 366
     },
     {
       "class": "EarlyAssertWrapper.class",
@@ -2491,28 +2463,12 @@
       "sprocket_length": 708
     },
     {
-      "class": "JarFromManifestFailure.class",
-      "file": "Paths/6638501/JarFromManifestFailure.java",
-      "first_difference_offset": 6460,
-      "openjdk_length": 7412,
-      "outcome": "class_bytes_mismatch",
-      "sprocket_length": 7404
-    },
-    {
       "class": "T5092545$Inner.class",
       "file": "T5092545.java",
       "first_difference_offset": 9,
       "openjdk_length": 555,
       "outcome": "class_bytes_mismatch",
       "sprocket_length": 498
-    },
-    {
-      "class": "T6232928.class",
-      "file": "T6232928.java",
-      "first_difference_offset": 691,
-      "openjdk_length": 830,
-      "outcome": "class_bytes_mismatch",
-      "sprocket_length": 834
     },
     {
       "class": "T6340549.class",
@@ -2537,14 +2493,6 @@
       "openjdk_length": 4917,
       "outcome": "class_bytes_mismatch",
       "sprocket_length": 4917
-    },
-    {
-      "class": "CoerceNullToMoreSpecificTypeTest.class",
-      "file": "T7040592/CoerceNullToMoreSpecificTypeTest.java",
-      "first_difference_offset": 1065,
-      "openjdk_length": 1362,
-      "outcome": "class_bytes_mismatch",
-      "sprocket_length": 1366
     },
     {
       "class": "VerifyErrorWithDoubleAssignmentTest$B.class",
@@ -2595,15 +2543,79 @@
       "sprocket_length": 3099
     },
     {
-      "class": "T6397104.class",
-      "file": "api/T6397104.java",
-      "first_difference_offset": 3616,
-      "openjdk_length": 4254,
+      "class": "TestTreePath.class",
+      "file": "api/TestTreePath.java",
+      "first_difference_offset": 9,
+      "openjdk_length": 4548,
       "outcome": "class_bytes_mismatch",
-      "sprocket_length": 4250
+      "sprocket_length": 4590
+    },
+    {
+      "class": "SwitchExpressions.class",
+      "file": "diags/examples/SwitchRules.java",
+      "first_difference_offset": 232,
+      "openjdk_length": 293,
+      "outcome": "class_bytes_mismatch",
+      "sprocket_length": 301
+    },
+    {
+      "class": "T7160084a.class",
+      "file": "enum/7160084/T7160084a.java",
+      "first_difference_offset": 9,
+      "openjdk_length": 840,
+      "outcome": "class_bytes_mismatch",
+      "sprocket_length": 805
+    },
+    {
+      "class": "T7160084b$Test$Enums.class",
+      "file": "enum/7160084/T7160084b.java",
+      "first_difference_offset": 9,
+      "openjdk_length": 597,
+      "outcome": "class_bytes_mismatch",
+      "sprocket_length": 592
+    },
+    {
+      "class": "T7068437.class",
+      "file": "file/T7068437.java",
+      "first_difference_offset": 9,
+      "openjdk_length": 2690,
+      "outcome": "class_bytes_mismatch",
+      "sprocket_length": 2685
+    },
+    {
+      "class": "T7068451.class",
+      "file": "file/T7068451.java",
+      "first_difference_offset": 9,
+      "openjdk_length": 4338,
+      "outcome": "class_bytes_mismatch",
+      "sprocket_length": 4333
+    },
+    {
+      "class": "CovariantIntersectIterator.class",
+      "file": "foreach/CovariantIntersectIterator.java",
+      "first_difference_offset": 62,
+      "openjdk_length": 1114,
+      "outcome": "class_bytes_mismatch",
+      "sprocket_length": 1081
+    },
+    {
+      "class": "IntersectIterator.class",
+      "file": "foreach/IntersectIterator.java",
+      "first_difference_offset": 9,
+      "openjdk_length": 1255,
+      "outcome": "class_bytes_mismatch",
+      "sprocket_length": 1260
+    },
+    {
+      "class": "T6500701.class",
+      "file": "foreach/T6500701.java",
+      "first_difference_offset": 9,
+      "openjdk_length": 867,
+      "outcome": "class_bytes_mismatch",
+      "sprocket_length": 893
     }
   ],
-  "generated_at": "2026-12-27T12:12:16Z",
+  "generated_at": "2026-12-28T00:31:00Z",
   "jdk": {
     "version": "openjdk version \"27.0.1.1\" 2026-11-17"
   },
@@ -2621,13 +2633,13 @@
   "schema_version": 1,
   "summary": {
     "builtin_compiled": 2450,
-    "compatibility_rate": 0.975918,
-    "compatible": 2391,
+    "compatibility_rate": 0.980816,
+    "compatible": 2403,
     "compile_rate": 1.0,
     "outcomes": {
-      "class_bytes_mismatch": 59,
+      "class_bytes_mismatch": 47,
       "class_set_mismatch": 0,
-      "compatible": 2391,
+      "compatible": 2403,
       "compile_failed": 0,
       "compiler_crash": 0,
       "compiler_timeout": 0

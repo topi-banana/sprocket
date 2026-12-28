@@ -153,9 +153,14 @@ impl<'a> MethodGen<'a> {
             self.emit_cond_false(cond, end);
         }
         if self.reachable {
+            let continue_label = if update.is_empty() {
+                head
+            } else {
+                update_label
+            };
             self.loops.push(LoopContext {
                 break_label: end,
-                continue_label: Some(update_label),
+                continue_label: Some(continue_label),
                 finalizer_depth: self.finalizers.len(),
                 scope_depth: self.scopes.len(),
             });

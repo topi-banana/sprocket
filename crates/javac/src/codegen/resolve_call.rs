@@ -164,6 +164,25 @@ impl<'a> MethodGen<'a> {
         callee: &Expr,
         args: &[Expr],
     ) -> Option<(MethodInfo, CallKind)> {
+        let key = (
+            callee as *const Expr as usize,
+            args.as_ptr() as usize,
+            args.len(),
+        );
+        if let Some(cached) = self.resolve_call_cache.borrow().get(&key) {
+            return cached.clone();
+        }
+        let computed = self.resolve_call_uncached(callee, args);
+        self.resolve_call_cache
+            .borrow_mut()
+            .insert(key, computed.clone());
+        computed
+    }
+    fn resolve_call_uncached(
+        &self,
+        callee: &Expr,
+        args: &[Expr],
+    ) -> Option<(MethodInfo, CallKind)> {
         let arg_types: Vec<JType> = args.iter().map(|arg| self.expr_type(arg)).collect();
         match callee {
             Expr::Name(name, _) => {

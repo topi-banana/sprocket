@@ -3,6 +3,7 @@ use super::*;
 impl<'a> MethodGen<'a> {
     pub(crate) fn emit_stmt(&mut self, statement: &Stmt) {
         self.call_generic_cache.borrow_mut().clear();
+        self.resolve_call_cache.borrow_mut().clear();
         let suppress_line = self.suppress_next_line;
         self.suppress_next_line = false;
         match statement {

@@ -31,6 +31,9 @@ pub(crate) struct CallGenericInfo {
     pub(crate) return_erased: JType,
 }
 
+pub(crate) type ResolveCallCache =
+    RefCell<BTreeMap<(usize, usize, usize), Option<(MethodInfo, CallKind)>>>;
+
 #[derive(Debug, Clone)]
 pub(crate) struct Fixup {
     pub(crate) position: usize,

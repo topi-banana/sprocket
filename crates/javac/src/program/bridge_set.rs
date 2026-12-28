@@ -142,7 +142,7 @@ pub(crate) fn compute_bridges(class: &ClassDecl, classes: &[ClassDecl]) -> Vec<M
                                     class,
                                     candidate,
                                     candidate,
-                                    parent.internal_name.clone(),
+                                    class.super_name.clone(),
                                     true,
                                     classes,
                                 ));
@@ -152,7 +152,7 @@ pub(crate) fn compute_bridges(class: &ClassDecl, classes: &[ClassDecl]) -> Vec<M
                             class,
                             super_method,
                             candidate,
-                            parent.internal_name.clone(),
+                            class.super_name.clone(),
                             true,
                             classes,
                         ));
@@ -196,7 +196,7 @@ pub(crate) fn compute_bridges(class: &ClassDecl, classes: &[ClassDecl]) -> Vec<M
                             class,
                             super_method,
                             candidate,
-                            parent.internal_name.clone(),
+                            class.super_name.clone(),
                             true,
                             classes,
                         ));

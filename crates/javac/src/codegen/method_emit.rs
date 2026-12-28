@@ -3,10 +3,22 @@ use super::*;
 impl<'a> MethodGen<'a> {
     pub(crate) fn emit_method(&mut self) {
         self.type_bounds.clear();
-        if let Some(class_generic) = self.class_generic_info(&self.class.internal_name) {
-            for (name, bound) in class_generic.bounds {
-                self.type_bounds.insert(name, bound);
+        let mut enclosing = self.class.internal_name.clone();
+        let mut guard = 0;
+        while guard < 32 {
+            guard += 1;
+            let Some(class) = self.program.class_by_internal(&enclosing) else {
+                break;
+            };
+            if let Some(class_generic) = self.class_generic_info(&enclosing) {
+                for (name, bound) in class_generic.bounds {
+                    self.type_bounds.entry(name).or_insert(bound);
+                }
             }
+            let Some(outer) = class.outer.clone() else {
+                break;
+            };
+            enclosing = outer;
         }
         let method_generic = self.method.signature.as_deref().map(parse_method_signature);
         if let Some(method_generic) = &method_generic {

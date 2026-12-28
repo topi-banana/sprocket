@@ -61,13 +61,23 @@ impl<'a> MethodGen<'a> {
                     resolve_target(target)
                 } else if target < self.code.len() as u32
                     && self.code.get(target as usize).copied() == Some(0xa7)
-                    && !self
+                {
+                    let target_try_exit = self
+                        .fixups
+                        .iter()
+                        .any(|other| other.branch_pc == target && other.try_exit_goto);
+                    if target_try_exit {
+                        resolve_target(target)
+                    } else if !self
                         .fixups
                         .iter()
                         .any(|other| other.branch_pc == target && other.explicit_no_chain)
-                {
-                    let next = resolve_goto_target(target, &self.code, code_len);
-                    if next < target { next } else { target }
+                    {
+                        let next = resolve_goto_target(target, &self.code, code_len);
+                        if next < target { next } else { target }
+                    } else {
+                        target
+                    }
                 } else {
                     target
                 }

@@ -16,6 +16,7 @@ impl<'a> MethodGen<'a> {
             label,
             break_goto: false,
             no_chain: opcode == 0xa7 && chain_fixed,
+            explicit_no_chain: false,
         });
     }
 
@@ -39,6 +40,7 @@ impl<'a> MethodGen<'a> {
             label,
             break_goto: false,
             no_chain: false,
+            explicit_no_chain: false,
         });
         self.reachable = false;
     }
@@ -58,6 +60,7 @@ impl<'a> MethodGen<'a> {
             label,
             break_goto: false,
             no_chain: true,
+            explicit_no_chain: true,
         });
         self.reachable = false;
     }
@@ -77,6 +80,7 @@ impl<'a> MethodGen<'a> {
             label,
             break_goto: true,
             no_chain: false,
+            explicit_no_chain: false,
         });
         self.reachable = false;
     }

@@ -65,8 +65,17 @@ impl<'a> MethodGen<'a> {
                 self.finalizers[index].gaps.push(self.code.len() as u32);
             }
             if self.reachable {
-                self.set_line(*end_line);
-                self.emit_goto_no_chain(end_label);
+                if finally.is_some() {
+                    if self.suppress_next_line {
+                        self.suppress_next_line = false;
+                    } else {
+                        self.set_line(*end_line);
+                    }
+                    self.emit_goto_try_exit(end_label);
+                } else {
+                    self.set_line(*end_line);
+                    self.emit_goto_no_chain(end_label);
+                }
             }
             self.finish_finalizer_gap(index);
         }

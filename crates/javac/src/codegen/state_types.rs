@@ -39,6 +39,7 @@ pub(crate) struct Fixup {
     pub(crate) break_goto: bool,
     pub(crate) no_chain: bool,
     pub(crate) explicit_no_chain: bool,
+    pub(crate) try_exit_goto: bool,
 }
 
 #[derive(Debug, Clone)]

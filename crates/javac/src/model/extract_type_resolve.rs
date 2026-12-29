@@ -69,7 +69,8 @@ pub(crate) fn resolve_context_nested_type(name: &str, ctx: &ExtractContext<'_>) 
         if !visited.insert(cls.clone()) {
             continue;
         }
-        let supers: Vec<String> = if let Some((super_name, interfaces)) = ctx.type_supers.get(&cls) {
+        let supers: Vec<String> = if let Some((super_name, interfaces)) = ctx.type_supers.get(&cls)
+        {
             core::iter::once(super_name.clone())
                 .chain(interfaces.iter().cloned())
                 .collect()

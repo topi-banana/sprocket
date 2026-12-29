@@ -1,5 +1,5 @@
 {
-  "commit": "fd044188c224a01a9d00cbd90a4ed13fccd5c96fede92401e41456c32a3c020c",
+  "commit": "fbf54d5452872fa05953bfb4041ef9e856de4f14c08af0a70214b907fae66a3f",
   "compatible_files": [
     "4241573/T4241573.java",
     "4880220/T4880220.java",
@@ -1342,6 +1342,7 @@
     "generics/T4695415.java",
     "generics/T4695847.java",
     "generics/T4711570.java",
+    "generics/T4711572.java",
     "generics/T4711694.java",
     "generics/T4784207a.java",
     "generics/T5094318.java",
@@ -1501,7 +1502,6 @@
     "generics/inference/T8028503/PrimitiveTypeInBoundForMethodRefTest.java",
     "generics/inference/T8044546/CrashImplicitLambdaTest.java",
     "generics/inference/T8044546/NestedInvocationsTest.java",
-    "generics/odersky/BadTest2.java",
     "generics/odersky/Cell.java",
     "generics/odersky/List.java",
     "generics/parametricException/J.java",
@@ -2618,15 +2618,15 @@
       "sprocket_length": 584
     },
     {
-      "class": "T4711572.class",
-      "file": "generics/T4711572.java",
-      "first_difference_offset": 9,
-      "openjdk_length": 537,
+      "class": "T7177306d.class",
+      "file": "generics/inference/7177306/T7177306d.java",
+      "first_difference_offset": 184,
+      "openjdk_length": 1076,
       "outcome": "class_bytes_mismatch",
-      "sprocket_length": 613
+      "sprocket_length": 1076
     }
   ],
-  "generated_at": "2026-12-28T22:48:57Z",
+  "generated_at": "2026-12-29T05:46:02Z",
   "jdk": {
     "version": "openjdk version \"27.0.1.1\" 2026-11-17"
   },
@@ -2643,19 +2643,19 @@
   },
   "schema_version": 1,
   "summary": {
-    "builtin_compiled": 2451,
-    "compatibility_rate": 0.984904,
+    "builtin_compiled": 2450,
+    "compatibility_rate": 0.985306,
     "compatible": 2414,
     "compile_rate": 1.0,
     "outcomes": {
-      "class_bytes_mismatch": 37,
+      "class_bytes_mismatch": 36,
       "class_set_mismatch": 0,
       "compatible": 2414,
       "compile_failed": 0,
       "compiler_crash": 0,
       "compiler_timeout": 0
     },
-    "reference_compiled": 2451,
+    "reference_compiled": 2450,
     "total_files": 5685
   }
 }

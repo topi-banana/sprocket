@@ -1,0 +1,100 @@
+name: Javac performance
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - .github/workflows/javac-performance.yml
+      - .gitmodules
+      - Cargo.toml
+      - Cargo.lock
+      - crates/javac/**
+      - perf/config.json
+      - scripts/**
+      - vendor/openjdk
+  schedule:
+    - cron: "43 4 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: javac-performance-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  performance:
+    name: OpenJDK javac performance
+    if: ${{ github.event_name != 'push' || !contains(github.event.head_commit.message || '', '[skip ci]') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+        with:
+          rustflags: ""
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: corretto
+          java-version: "27"
+
+      - name: Install measurement tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y valgrind
+
+      - name: Test benchmark tooling
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
+
+      - name: Check out pinned OpenJDK submodule
+        run: python3 scripts/javac_perf.py fetch
+
+      - name: Build sprocket-javac CLI
+        run: cargo build --release --locked -p sprocket-javac --bin sprocket-javac
+
+      - name: Measure performance
+        run: |
+          set -euo pipefail
+          python3 scripts/javac_perf.py benchmark \
+            --compiler target/release/sprocket-javac \
+            --latest perf/latest.json \
+            --history perf/history.jsonl \
+            --docs-dir docs
+
+      - name: Add result to job summary
+        run: grep -v '^!\[' docs/javac-performance.md >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Commit performance history
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- perf docs; then
+            echo "Performance data unchanged"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config --local credential.helper \
+            "!f() { echo username=x-access-token; echo \"password=\${GH_TOKEN}\"; }; f"
+          git add perf/history.jsonl perf/latest.json docs/javac-performance.md docs/javac-performance.svg
+          git commit -m "chore(perf): update javac performance [skip ci]"
+          for attempt in 1 2 3; do
+            git fetch origin "${GITHUB_REF_NAME}"
+            git rebase "origin/${GITHUB_REF_NAME}"
+            if git push origin "HEAD:${GITHUB_REF_NAME}"; then
+              exit 0
+            fi
+            echo "Push attempt ${attempt} failed; retrying..."
+            sleep 5
+          done
+          exit 1

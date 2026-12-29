@@ -45,3 +45,34 @@ fn cli_reports_compile_errors() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("error:"), "stderr: {stderr}");
 }
+
+#[test]
+fn cli_batch_mode_compiles_manifest() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("Hello.java");
+    fs::write(
+        &source,
+        "public class Hello { int add(int a, int b) { return a + b; } }\n",
+    )
+    .unwrap();
+    let classes = temp.path().join("classes");
+    let manifest = temp.path().join("manifest.tsv");
+    fs::write(
+        &manifest,
+        format!("0\t{}\t{}\n", source.display(), classes.display()),
+    )
+    .unwrap();
+    let output = Command::new(binary())
+        .arg("--batch")
+        .arg(&manifest)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "OK\t0\n");
+    assert!(classes.join("Hello.class").is_file());
+}

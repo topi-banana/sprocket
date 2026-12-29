@@ -82,4 +82,13 @@ jobs:
             "!f() { echo username=x-access-token; echo \"password=\${GH_TOKEN}\"; }; f"
           git add compat/history.jsonl compat/latest.json docs/javac-compatibility.md docs/javac-compatibility.svg
           git commit -m "chore(compat): update javac compatibility [skip ci]"
-          git push origin "HEAD:${GITHUB_REF_NAME}"
+          for attempt in 1 2 3; do
+            git fetch origin "${GITHUB_REF_NAME}"
+            git rebase "origin/${GITHUB_REF_NAME}"
+            if git push origin "HEAD:${GITHUB_REF_NAME}"; then
+              exit 0
+            fi
+            echo "Push attempt ${attempt} failed; retrying..."
+            sleep 5
+          done
+          exit 1

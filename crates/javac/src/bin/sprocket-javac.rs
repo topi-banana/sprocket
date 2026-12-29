@@ -18,7 +18,10 @@ struct Args {
 }
 
 fn usage() -> &'static str {
-    "usage: sprocket-javac [-d DIR] [--release N] [-g] [-parameters] SOURCE.java...\n"
+    concat!(
+        "usage: sprocket-javac [-d DIR] [--release N] [-g] [-parameters] SOURCE.java...\n",
+        "       sprocket-javac --batch MANIFEST.tsv\n"
+    )
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -168,7 +171,71 @@ fn main() -> ExitCode {
     }
 }
 
+fn run_batch(manifest: &Path) -> Result<(), String> {
+    let text =
+        fs::read_to_string(manifest).map_err(|error| format!("{}: {error}", manifest.display()))?;
+    for line in text.lines() {
+        if line.is_empty() {
+            continue;
+        }
+        let mut fields = line.splitn(3, '\t');
+        let index = fields
+            .next()
+            .ok_or_else(|| format!("invalid manifest line: {line}"))?;
+        let source = fields
+            .next()
+            .ok_or_else(|| format!("invalid manifest line: {line}"))?;
+        let output = fields
+            .next()
+            .ok_or_else(|| format!("invalid manifest line: {line}"))?;
+        let source_path = PathBuf::from(source);
+        let output_directory = Path::new(output);
+        let ok = match read_sources(std::slice::from_ref(&source_path)) {
+            Ok(sources) => {
+                let result = compile(&sources, &CompileOptions::default());
+                if result.ok() {
+                    match write_classes(output_directory, &result) {
+                        Ok(()) => true,
+                        Err(message) => {
+                            eprintln!("{message}");
+                            false
+                        }
+                    }
+                } else {
+                    false
+                }
+            }
+            Err(message) => {
+                eprintln!("{message}");
+                false
+            }
+        };
+        println!("{}\t{index}", if ok { "OK" } else { "FAIL" });
+    }
+    Ok(())
+}
+
 fn run() -> ExitCode {
+    let mut raw_arguments = env::args_os().skip(1);
+    if let Some(first) = raw_arguments.next() {
+        if first == "--batch" {
+            let Some(manifest) = raw_arguments.next() else {
+                eprintln!("missing manifest after --batch\n{}", usage());
+                return ExitCode::from(2);
+            };
+            if raw_arguments.next().is_some() {
+                eprintln!("unexpected arguments after --batch manifest\n{}", usage());
+                return ExitCode::from(2);
+            }
+            return match run_batch(Path::new(&manifest)) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(message) => {
+                    eprintln!("{message}");
+                    ExitCode::from(1)
+                }
+            };
+        }
+    }
     let args = match parse_args() {
         Ok(args) => args,
         Err(message) => {

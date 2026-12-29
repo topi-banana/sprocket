@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "generated_at": null,
+  "commit": null,
+  "dirty": false,
+  "jdk": {
+    "version": null
+  },
+  "corpus": {
+    "repository": "https://github.com/openjdk/jdk.git",
+    "submodule": "vendor/openjdk",
+    "ref": null,
+    "path": "test/langtools/tools/javac",
+    "total_files": 24
+  },
+  "options": {
+    "openjdk_javac": [
+      "-XX:+UseSerialGC",
+      "-proc:none",
+      "-d",
+      "<out>"
+    ],
+    "sprocket_javac": [
+      "-d",
+      "<out>"
+    ],
+    "runs": 5,
+    "instructions": "valgrind callgrind Ir (perf stat fallback); OpenJDK javac uses -XX:TieredStopAtLevel=1",
+    "allocations_openjdk": "JVMTI VMObjectAlloc with -XX:-UseTLAB",
+    "allocations_sprocket": "LD_PRELOAD libc allocator shim",
+    "io": "LD_PRELOAD libc read/write shim"
+  },
+  "summary": {
+    "files": 24,
+    "runs": 5,
+    "sprocket": {},
+    "openjdk": {},
+    "ratios": {}
+  },
+  "files": [
+    "4241573/T4241573.java",
+    "BadOptimization/DeadCode1.java",
+    "HiddenAbstractMethod/one/Parent.java",
+    "StringsInSwitch/7181320/CondExprInCaseLabel.java",
+    "T8024398/NPETryTest.java",
+    "analyzer/AnalyzerNotQuiteSpeculative.java",
+    "annotations/6214965/T6214965.java",
+    "cast/6256789/T6256789.java",
+    "depOverrides/annotation/P.java",
+    "diags/examples/InvalidDefaultInterface/InvalidDefaultInterface.java",
+    "diags/examples/PkgClashWithClass/p/q.java",
+    "diags/examples/TextBlockWhitespace.java",
+    "enum/BigEnum.java",
+    "generics/ExtendedRaw2.java",
+    "generics/inference/5073060/T5073060.java",
+    "generics/rare/Rare8.java",
+    "jvm/T8020689.java",
+    "lambda/NestedCapture01.java",
+    "lambda/TargetType34.java",
+    "lambda/methodReference/pack/I.java",
+    "meth/VarargsWarn.java",
+    "patterns/EnumTypeChanges2.java",
+    "processing/model/util/elements/modules/m2/pkg/C.java",
+    "tree/TreeKindTest.java"
+  ],
+  "samples": {
+    "openjdk": [],
+    "sprocket": []
+  }
+}

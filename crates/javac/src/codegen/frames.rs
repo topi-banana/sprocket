@@ -86,8 +86,10 @@ impl<'a> MethodGen<'a> {
         result
     }
     pub(crate) fn class_internal_for_name(&self, name: &str) -> Option<String> {
-        if let Some(class) = self.program.class_by_name(name) {
-            return Some(class.internal_name.clone());
+        if !name.contains('.') && !name.contains('/') {
+            if let Some(nested) = self.resolve_member_type_name(name) {
+                return Some(nested);
+            }
         }
         resolve_type_name(
             &self.class.imports,
@@ -103,6 +105,60 @@ impl<'a> MethodGen<'a> {
                 None
             }
         })
+    }
+    pub(crate) fn resolve_member_type_name(&self, name: &str) -> Option<String> {
+        let mut queue: Vec<String> = Vec::new();
+        let mut current = self.class.internal_name.clone();
+        while !current.is_empty() {
+            let candidate = format!("{current}${name}");
+            if self.program.class_by_internal(&candidate).is_some()
+                || crate::jdk_lookup::class_exists(&candidate)
+            {
+                return Some(candidate);
+            }
+            queue.push(current.clone());
+            if let Some(index) = current.rfind('$') {
+                current.truncate(index);
+            } else {
+                current.clear();
+            }
+        }
+        let mut visited: Vec<String> = Vec::new();
+        let mut index = 0usize;
+        while index < queue.len() {
+            let cls = queue[index].clone();
+            index += 1;
+            if visited.contains(&cls) {
+                continue;
+            }
+            visited.push(cls.clone());
+            let supers: Vec<String> = if let Some(source) = self.program.class_by_internal(&cls) {
+                core::iter::once(source.super_name.clone())
+                    .chain(source.interfaces.iter().cloned())
+                    .collect()
+            } else if let Some(info) = crate::jdk_lookup::class_info(&cls) {
+                core::iter::once(info.super_name.to_string())
+                    .chain(info.interfaces.iter().map(|value| (*value).to_string()))
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            for parent in supers {
+                if parent == "java/lang/Object" || parent.is_empty() {
+                    continue;
+                }
+                let candidate = format!("{parent}${name}");
+                if self.program.class_by_internal(&candidate).is_some()
+                    || crate::jdk_lookup::class_exists(&candidate)
+                {
+                    return Some(candidate);
+                }
+                if !visited.contains(&parent) {
+                    queue.push(parent);
+                }
+            }
+        }
+        None
     }
     pub(crate) fn dotted_name(expr: &Expr) -> Option<String> {
         match expr {

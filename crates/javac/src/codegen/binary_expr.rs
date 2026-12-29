@@ -9,6 +9,23 @@ impl<'a> MethodGen<'a> {
             return self.emit_string_concat(lhs, rhs);
         }
         if let Expr::Binary { op, lhs, rhs, .. } = expr {
+            if matches!(op, BinOp::AndAnd | BinOp::OrOr)
+                && self.expr_type(lhs) == JType::Boolean
+                && let Some(value) = self.eval_const_int(lhs)
+            {
+                let short_circuit = if *op == BinOp::AndAnd {
+                    value == 0
+                } else {
+                    value != 0
+                };
+                if short_circuit {
+                    self.emit_op(if value != 0 { 0x04 } else { 0x03 });
+                    self.push_stack(VType::Int);
+                    return JType::Boolean;
+                }
+                self.emit_expr(rhs);
+                return JType::Boolean;
+            }
             match op {
                 BinOp::Eq
                 | BinOp::Ne

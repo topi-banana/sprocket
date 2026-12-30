@@ -101,6 +101,7 @@ impl<'a> MethodGen<'a> {
                 continue_label: Some(head),
                 finalizer_depth: self.finalizers.len(),
                 scope_depth: self.scopes.len(),
+                is_switch: false,
             });
             self.emit_stmt(body);
             self.loops.pop();
@@ -133,6 +134,7 @@ impl<'a> MethodGen<'a> {
             continue_label: Some(body_label),
             finalizer_depth: self.finalizers.len(),
             scope_depth: self.scopes.len(),
+            is_switch: false,
         });
         self.emit_stmt(body);
         self.loops.pop();
@@ -175,6 +177,7 @@ impl<'a> MethodGen<'a> {
                 continue_label: Some(continue_label),
                 finalizer_depth: self.finalizers.len(),
                 scope_depth: self.scopes.len(),
+                is_switch: false,
             });
             self.emit_stmt(body);
             self.loops.pop();

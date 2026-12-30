@@ -141,6 +141,7 @@ impl<'a> MethodGen<'a> {
             continue_label: None,
             finalizer_depth: self.finalizers.len(),
             scope_depth,
+            is_switch: true,
         });
         for (index, case) in cases.iter().enumerate() {
             self.place_label(case_labels[index]);

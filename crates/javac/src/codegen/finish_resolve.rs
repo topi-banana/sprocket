@@ -34,7 +34,7 @@ impl<'a> MethodGen<'a> {
             .iter()
             .filter(|fixup| {
                 (!fixup.no_chain || fixup.try_exit_goto)
-                    && !fixup.break_goto
+                    && (!fixup.break_goto || fixup.switch_break)
                     && self.code.get(fixup.branch_pc as usize).copied() == Some(0xa7)
             })
             .map(|fixup| fixup.branch_pc)
@@ -106,6 +106,15 @@ impl<'a> MethodGen<'a> {
                         .iter()
                         .any(|switch| switch.switch_pc > fixup.branch_pc)
                     {
+                        continue;
+                    }
+                    let is_switch_target = self.switch_fixups.iter().any(|switch| {
+                        self.labels[switch.label]
+                            .offset
+                            .map(|offset| remap(offset, &removals))
+                            == Some(new_target)
+                    });
+                    if is_switch_target {
                         continue;
                     }
                     let shared_branch = fixup.break_goto

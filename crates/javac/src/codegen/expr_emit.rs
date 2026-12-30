@@ -276,7 +276,7 @@ impl<'a> MethodGen<'a> {
                 extra_bounds,
                 expr,
                 ..
-            } => self.emit_cast_expr(ty, extra_bounds, expr),
+            } => self.emit_cast_expr(ty, extra_bounds, expr, None),
         }
     }
 }

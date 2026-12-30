@@ -18,6 +18,89 @@ impl<'a> MethodGen<'a> {
         }
         false
     }
+    fn method_requires_unchecked(
+        &self,
+        owner: &str,
+        name: &str,
+        descriptor: &str,
+        args: &[Expr],
+    ) -> bool {
+        let Some(generic) = self.method_generic_info(owner, name, descriptor) else {
+            return false;
+        };
+        if generic.params.len() != args.len() {
+            return false;
+        }
+        generic.params.iter().zip(args).any(|(formal, arg)| {
+            let formal_parameterized = matches!(
+                formal,
+                GType::Object { args, .. } if !args.is_empty()
+            );
+            if !formal_parameterized {
+                return false;
+            }
+            match self.expr_gtype(arg) {
+                GType::Object { args, .. } => args.is_empty(),
+                GType::TypeVar(bound) => self.type_bounds.get(&bound).is_some_and(
+                    |bound| matches!(bound, GType::Object { args, .. } if args.is_empty()),
+                ),
+                _ => false,
+            }
+        })
+    }
+    fn refine_unchecked_overload(
+        &self,
+        owner: &str,
+        name: &str,
+        args: &[Expr],
+        arg_types: &[JType],
+        selected: &MethodInfo,
+    ) -> Option<MethodInfo> {
+        if !self.method_requires_unchecked(owner, name, &selected.descriptor, args) {
+            return None;
+        }
+        let class = self.program.class_by_internal(owner)?;
+        let mut best: Option<&crate::model::MethodDecl> = None;
+        for method in &class.methods {
+            if method.is_constructor
+                || method.bridge.is_some()
+                || method.name != name
+                || method.params.len() != args.len()
+                || method.descriptor == selected.descriptor
+            {
+                continue;
+            }
+            if self.method_requires_unchecked(owner, &method.name, &method.descriptor, args) {
+                continue;
+            }
+            if !method.params.iter().zip(arg_types).all(|(param, arg)| {
+                assignable_with_boxing(arg, &param.ty, self.program.classes_slice())
+            }) {
+                continue;
+            }
+            let candidate_more_specific = best.is_none_or(|existing| {
+                method
+                    .params
+                    .iter()
+                    .zip(&existing.params)
+                    .all(|(left, right)| self.program.is_assignable(&left.ty, &right.ty))
+            });
+            if candidate_more_specific {
+                best = Some(method);
+            }
+        }
+        let method = best?;
+        Some(MethodInfo {
+            owner: owner.to_string(),
+            name: method.name.clone(),
+            descriptor: method.descriptor.clone(),
+            flags: method.flags,
+            return_ty: method.return_ty.clone(),
+            params: method.params.iter().map(|param| param.ty.clone()).collect(),
+            varargs_generic: false,
+            is_constructor: false,
+        })
+    }
     fn resolve_intersection_method(
         &self,
         receiver: &Expr,
@@ -72,6 +155,15 @@ impl<'a> MethodGen<'a> {
                     self.program
                         .resolve_method(&self.class.internal_name, name, &arg_types)
                 {
+                    if let Some(refined) = self.refine_unchecked_overload(
+                        &self.class.internal_name,
+                        name,
+                        args,
+                        &arg_types,
+                        &info,
+                    ) {
+                        info = refined;
+                    }
                     info.owner = self.class.internal_name.clone();
                     let kind = if info.flags & ACC_STATIC != 0 {
                         CallKind::Static

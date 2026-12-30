@@ -40,7 +40,12 @@ impl<'a> MethodGen<'a> {
                 .program
                 .class_by_internal(&target_owner)
                 .and_then(|class| class.outer_field.as_ref().and_then(|_| class.outer.clone()));
+            let enum_this_prefix = is_this && self.class.flags & crate::model::ACC_ENUM != 0;
             let mut arg_types: Vec<JType> = args.iter().map(|arg| self.expr_type(arg)).collect();
+            if enum_this_prefix {
+                arg_types.insert(0, JType::Int);
+                arg_types.insert(0, JType::Object("java/lang/String".into()));
+            }
             if let Some(outer_ty) = &target_outer_ty {
                 arg_types.insert(0, JType::Object(outer_ty.clone()));
                 if let Some(qualifier) = &qualifier {
@@ -66,6 +71,11 @@ impl<'a> MethodGen<'a> {
             } else if let Some(qualifier) = &qualifier {
                 self.emit_expr_void(qualifier);
             }
+            if enum_this_prefix {
+                let string_ty = JType::Object("java/lang/String".into());
+                self.emit_load(&string_ty, 1);
+                self.emit_load(&JType::Int, 2);
+            }
             let target_caps: Vec<crate::model::CaptureVar> = self
                 .program
                 .class_by_internal(&target_owner)
@@ -87,7 +97,11 @@ impl<'a> MethodGen<'a> {
             let user_params: Vec<JType> = method_info
                 .as_ref()
                 .map(|m| {
-                    let start = usize::from(target_outer_ty.is_some() && !m.params.is_empty());
+                    let start = if enum_this_prefix {
+                        2
+                    } else {
+                        usize::from(target_outer_ty.is_some() && !m.params.is_empty())
+                    };
                     let end = m.params.len().saturating_sub(target_caps.len());
                     m.params[start.min(end)..end].to_vec()
                 })

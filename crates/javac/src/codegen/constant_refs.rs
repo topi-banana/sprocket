@@ -65,6 +65,7 @@ pub(crate) fn collect_constant_refs(program: &Program, class: &ClassDecl) -> Vec
         raw_field_access: false,
         in_instance_init: false,
         call_generic_cache: RefCell::new(BTreeMap::new()),
+        resolve_call_cache: RefCell::new(BTreeMap::new()),
     };
     let mut out = Vec::new();
     let mut tasks: Vec<(u32, usize, usize)> = Vec::new();

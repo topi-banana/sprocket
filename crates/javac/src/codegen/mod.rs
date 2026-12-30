@@ -153,6 +153,7 @@ pub(crate) struct MethodGen<'a> {
     pub(crate) raw_field_access: bool,
     pub(crate) in_instance_init: bool,
     pub(crate) call_generic_cache: RefCell<BTreeMap<(usize, usize, usize), CallGenericInfo>>,
+    pub(crate) resolve_call_cache: ResolveCallCache,
 }
 
 impl<'a> MethodGen<'a> {
@@ -199,6 +200,7 @@ impl<'a> MethodGen<'a> {
             raw_field_access: false,
             in_instance_init: false,
             call_generic_cache: RefCell::new(BTreeMap::new()),
+            resolve_call_cache: RefCell::new(BTreeMap::new()),
         };
         generator.emit_method();
         generator.finish()

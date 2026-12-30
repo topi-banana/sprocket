@@ -127,7 +127,7 @@ impl<'a> MethodGen<'a> {
         }
         let close_start = self.code.len() as u32;
         let close_entry_defined = self.defined.clone();
-        self.emit_resource_close(&ty, resource_slot);
+        self.emit_resource_close(&ty, resource_slot, self.twr_close_duplicates(&ty));
         let close_end = self.code.len() as u32;
         self.emit_goto(rethrow_label);
         let suppressed_handler = self.new_label();
@@ -192,12 +192,12 @@ impl<'a> MethodGen<'a> {
                     self.emit_load(ty, *slot);
                     self.pop_stack();
                     self.emit_branch(0xc6, skip);
-                    self.emit_resource_close(ty, *slot);
+                    self.emit_resource_close(ty, *slot, false);
                     if skip_target.is_none() {
                         self.place_label(skip);
                     }
                 } else {
-                    self.emit_resource_close(ty, *slot);
+                    self.emit_resource_close(ty, *slot, false);
                 }
             }
         }
@@ -226,5 +226,109 @@ impl<'a> MethodGen<'a> {
                 self.finalizers[index].gaps.push(pc);
             }
         }
+    }
+
+    fn twr_close_duplicates(&self, ty: &JType) -> bool {
+        let JType::Object(name) = ty else {
+            return false;
+        };
+        let declares_close = |owner: &str| -> bool {
+            if let Some(class) = self.program.class_by_internal(owner) {
+                class.methods.iter().any(|method| {
+                    !method.is_constructor
+                        && method.name == "close"
+                        && method.descriptor == "()V"
+                        && method.flags & crate::model::ACC_STATIC == 0
+                })
+            } else if crate::jdk_lookup::class_info(owner).is_some() {
+                crate::jdk_lookup::methods_of(owner).any(|sig| {
+                    sig.name == "close" && sig.params.is_empty() && sig.ret == "V" && !sig.is_static
+                })
+            } else {
+                false
+            }
+        };
+        let is_interface = |owner: &str| -> bool {
+            self.program
+                .class_by_internal(owner)
+                .is_some_and(|class| class.flags & crate::model::ACC_INTERFACE != 0)
+                || crate::jdk_lookup::is_interface(owner)
+        };
+        if is_interface(name) {
+            if declares_close(name) {
+                return false;
+            }
+        } else {
+            let mut current = name.clone();
+            let mut guard = 0;
+            while !current.is_empty() && guard < 64 {
+                guard += 1;
+                if declares_close(&current) {
+                    return false;
+                }
+                if let Some(class) = self.program.class_by_internal(&current) {
+                    current = class.super_name.clone();
+                } else if let Some(info) = crate::jdk_lookup::class_info(&current) {
+                    current = info.super_name.to_string();
+                } else {
+                    break;
+                }
+                if current == "java/lang/Object" {
+                    break;
+                }
+            }
+        }
+        let mut stack: Vec<String> = Vec::new();
+        let mut visited: Vec<String> = Vec::new();
+        if !is_interface(name) {
+            let mut current = name.clone();
+            let mut guard = 0;
+            while !current.is_empty() && guard < 64 {
+                guard += 1;
+                if let Some(class) = self.program.class_by_internal(&current) {
+                    stack.extend(class.interfaces.iter().cloned());
+                    current = class.super_name.clone();
+                } else if let Some(info) = crate::jdk_lookup::class_info(&current) {
+                    stack.extend(info.interfaces.iter().map(|item| (*item).to_string()));
+                    current = info.super_name.to_string();
+                } else {
+                    break;
+                }
+                if current == "java/lang/Object" {
+                    break;
+                }
+            }
+        } else {
+            stack.push(name.clone());
+        }
+        let mut declaring: Vec<String> = Vec::new();
+        while let Some(current) = stack.pop() {
+            if visited.contains(&current) {
+                continue;
+            }
+            visited.push(current.clone());
+            if let Some(class) = self.program.class_by_internal(&current) {
+                stack.extend(class.interfaces.iter().cloned());
+            } else if let Some(info) = crate::jdk_lookup::class_info(&current) {
+                stack.extend(info.interfaces.iter().map(|item| (*item).to_string()));
+            }
+            if declares_close(&current) {
+                declaring.push(current);
+            }
+        }
+        let mut maximal: Vec<String> = Vec::new();
+        for candidate in &declaring {
+            let overridden = declaring.iter().any(|other| {
+                other != candidate
+                    && self.program.is_assignable(
+                        &JType::Object(other.clone()),
+                        &JType::Object(candidate.clone()),
+                    )
+            });
+            if !overridden {
+                maximal.push(candidate.clone());
+            }
+        }
+        maximal.len() > 1
     }
 }

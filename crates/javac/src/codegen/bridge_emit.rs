@@ -75,7 +75,7 @@ impl<'a> MethodGen<'a> {
         self.emit_op(return_opcode);
         self.reachable = false;
     }
-    pub(crate) fn emit_resource_close(&mut self, ty: &JType, slot: u16) {
+    pub(crate) fn emit_resource_close(&mut self, ty: &JType, slot: u16, unique_ref: bool) {
         let mut owner = match ty {
             JType::Object(name) => name.clone(),
             other => other.descriptor(),
@@ -103,12 +103,20 @@ impl<'a> MethodGen<'a> {
             self.pop_stack();
         }
         if interface_owner {
-            let methodref = self.pool.interface_methodref(&owner, "close", "()V");
+            let methodref = if unique_ref {
+                self.pool.interface_methodref_unique(&owner, "close", "()V")
+            } else {
+                self.pool.interface_methodref(&owner, "close", "()V")
+            };
             self.emit_u2(0xb9, methodref);
             self.code.push(1);
             self.code.push(0);
         } else {
-            let methodref = self.pool.methodref(&owner, "close", "()V");
+            let methodref = if unique_ref {
+                self.pool.methodref_unique(&owner, "close", "()V")
+            } else {
+                self.pool.methodref(&owner, "close", "()V")
+            };
             self.emit_u2(0xb6, methodref);
         }
     }

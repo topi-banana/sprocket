@@ -86,6 +86,46 @@ pub(crate) fn extract_method(
     ctx.type_var_erasures = saved_erasures;
     result
 }
+fn has_explicit_constructor_invocation(body_node: &SyntaxNode) -> bool {
+    for statement in body_node.children_nodes(SyntaxKind::Statement) {
+        let Some(concrete) = statement.first_child_node() else {
+            continue;
+        };
+        if concrete.kind() != SyntaxKind::ExprStmt {
+            continue;
+        }
+        let Some(expr_node) = concrete.child_node(SyntaxKind::Expr) else {
+            continue;
+        };
+        let expr = if expr_node.kind() == SyntaxKind::Expr {
+            expr_node.first_child_node().unwrap_or(&expr_node)
+        } else {
+            &expr_node
+        };
+        if expr.kind() != SyntaxKind::CallExpr {
+            continue;
+        }
+        let Some(callee_node) = expr.child_node(SyntaxKind::Expr) else {
+            continue;
+        };
+        let callee = if callee_node.kind() == SyntaxKind::Expr {
+            callee_node.first_child_node().unwrap_or(&callee_node)
+        } else {
+            &callee_node
+        };
+        if matches!(callee.kind(), SyntaxKind::SuperExpr | SyntaxKind::ThisExpr) {
+            return true;
+        }
+        if callee.kind() == SyntaxKind::FieldAccessExpr {
+            let text = non_trivia_text(callee);
+            if text.trim_end().ends_with("super") || text.trim_end().ends_with("this") {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 pub(crate) fn extract_constructor(
     node: &SyntaxNode,
     ctx: &mut ExtractContext<'_>,
@@ -129,7 +169,9 @@ pub(crate) fn extract_constructor(
     let previous_method = ctx.current_method.clone();
     let previous_ctor_prologue = ctx.in_ctor_prologue;
     ctx.current_method = Some(("<init>".into(), descriptor.clone(), false));
-    ctx.in_ctor_prologue = true;
+    ctx.in_ctor_prologue = body_node
+        .as_ref()
+        .is_some_and(has_explicit_constructor_invocation);
     let body = body_node
         .as_ref()
         .and_then(|block| extract_block(block, ctx));

@@ -176,6 +176,16 @@ pub(crate) fn named_type_signature(
             out.push('.');
             out.push_str(segment);
             last_parent_had_args = true;
+        } else if implicit_outer_args
+            && !child_static
+            && ctx.enclosing_type_args.contains_key(&parent)
+        {
+            out.push('<');
+            out.push_str(&ctx.enclosing_type_args[&parent]);
+            out.push('>');
+            out.push('.');
+            out.push_str(segment);
+            last_parent_had_args = true;
         } else {
             if index == 1 && !last_parent_had_args {
                 // top-level class is already appended; only append $.
@@ -192,6 +202,19 @@ pub(crate) fn named_type_signature(
     }
     out.push(';');
     out
+}
+pub(crate) fn type_node_own_args_signature(
+    node: &SyntaxNode,
+    ctx: &ExtractContext<'_>,
+) -> Option<String> {
+    let concrete = type_ref_concrete(node);
+    let args = concrete.child_node(SyntaxKind::TypeArgs)?;
+    let list = args.child_node(SyntaxKind::TypeArgList)?;
+    let mut out = String::new();
+    for arg in list.children_nodes(SyntaxKind::TypeArg) {
+        out.push_str(&type_arg_signature(&arg, ctx));
+    }
+    if out.is_empty() { None } else { Some(out) }
 }
 pub(crate) fn type_arg_signature(node: &SyntaxNode, ctx: &ExtractContext<'_>) -> String {
     if let Some(wildcard) = node.child_node(SyntaxKind::WildcardType) {

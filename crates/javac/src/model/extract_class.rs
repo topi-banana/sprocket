@@ -181,6 +181,18 @@ pub(crate) fn extract_class(
         internal_name.clone(),
         (super_name.clone(), interfaces.clone()),
     );
+    let mut class_enclosing_args = ctx.enclosing_type_args.clone();
+    if let Some(args) = super_node
+        .as_ref()
+        .and_then(|node| type_node_own_args_signature(node, ctx))
+    {
+        class_enclosing_args.insert(super_name.clone(), args);
+    }
+    for (interface, node) in interfaces.iter().zip(interface_nodes.iter()) {
+        if let Some(args) = type_node_own_args_signature(node, ctx) {
+            class_enclosing_args.insert(interface.clone(), args);
+        }
+    }
     let mut class_signature = None;
     let super_generic = super_node
         .as_ref()
@@ -214,6 +226,8 @@ pub(crate) fn extract_class(
     deprecated |= has_deprecated_doc_comment(ctx.source, node.range().start());
     let body = node.child_node(SyntaxKind::ClassBody)?;
     let previous_depth = ctx.current_depth;
+    let previous_enclosing_args = ctx.enclosing_type_args.clone();
+    ctx.enclosing_type_args = class_enclosing_args;
     ctx.current_depth = current_depth;
     let (fields, methods, static_init, instance_init, has_explicit_constructor) =
         extract_class_members(
@@ -261,6 +275,7 @@ pub(crate) fn extract_class(
     class.is_sealed = is_sealed;
     class.permitted_subclasses = permitted_subclasses;
     ctx.current_depth = previous_depth;
+    ctx.enclosing_type_args = previous_enclosing_args;
     ctx.current_this_level = previous_this_level;
     ctx.class_stack.pop();
     ctx.type_var_names = saved_names;

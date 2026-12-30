@@ -233,9 +233,13 @@ impl<'a> MethodGen<'a> {
             };
             self.set_line(line);
             if interface_owner && kind == CallKind::Virtual {
-                let methodref = self
-                    .pool
-                    .interface_methodref(&owner, &info.name, &info.descriptor);
+                let methodref = if info.owner == "java/lang/Object" {
+                    self.pool
+                        .interface_methodref_unique(&owner, &info.name, &info.descriptor)
+                } else {
+                    self.pool
+                        .interface_methodref(&owner, &info.name, &info.descriptor)
+                };
                 for _ in 0..pop_count {
                     self.pop_stack();
                 }

@@ -33,6 +33,23 @@ impl ConstantPool {
         index
     }
 
+    pub(crate) fn interface_methodref_unique(
+        &mut self,
+        owner: &str,
+        name: &str,
+        descriptor: &str,
+    ) -> u16 {
+        let index = self.next_index();
+        self.entries.push(Some(CpEntry::InterfaceMethodref(0, 0)));
+        let class_index = self.ensure_class_slot(owner);
+        let nat_index = self.ensure_name_and_type_slot(name, descriptor);
+        self.fill_class(owner, class_index);
+        self.fill_name_and_type(name, descriptor, nat_index);
+        self.entries[(index - 1) as usize] =
+            Some(CpEntry::InterfaceMethodref(class_index, nat_index));
+        index
+    }
+
     #[allow(dead_code)]
     pub(crate) fn interface_methodref(&mut self, owner: &str, name: &str, descriptor: &str) -> u16 {
         let key = (owner.into(), name.into(), descriptor.into());

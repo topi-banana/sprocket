@@ -69,6 +69,32 @@ impl Program {
         args: &[JType],
         caller: Option<&str>,
     ) -> Option<MethodInfo> {
+        self.resolve_method_for_with_flag(class_name, method_name, args, caller, false)
+    }
+    pub(crate) fn resolve_method_for_parameterized(
+        &self,
+        class_name: &str,
+        method_name: &str,
+        args: &[JType],
+        caller: Option<&str>,
+        prefer_parameterized: bool,
+    ) -> Option<MethodInfo> {
+        self.resolve_method_for_with_flag(
+            class_name,
+            method_name,
+            args,
+            caller,
+            prefer_parameterized,
+        )
+    }
+    fn resolve_method_for_with_flag(
+        &self,
+        class_name: &str,
+        method_name: &str,
+        args: &[JType],
+        caller: Option<&str>,
+        prefer_parameterized: bool,
+    ) -> Option<MethodInfo> {
         let mut queue: Vec<String> = alloc::vec![class_name.to_string()];
         let mut visited: Vec<String> = Vec::new();
         let mut class_methods: Vec<&MethodDecl> = Vec::new();
@@ -126,6 +152,30 @@ impl Program {
         }
         if methods.is_empty() {
             return None;
+        }
+        if prefer_parameterized {
+            let param_prefix = |descriptor: &str| {
+                descriptor
+                    .find(')')
+                    .map_or(descriptor, |end| &descriptor[..=end])
+                    .to_string()
+            };
+            let preferred: Vec<&MethodDecl> = methods
+                .iter()
+                .copied()
+                .filter(|method| {
+                    method.signature.is_some()
+                        || !methods.iter().any(|other| {
+                            other.name == method.name
+                                && other.signature.is_some()
+                                && param_prefix(&other.descriptor)
+                                    == param_prefix(&method.descriptor)
+                        })
+                })
+                .collect();
+            if !preferred.is_empty() {
+                methods = preferred;
+            }
         }
         pick_overload_from(
             &methods,

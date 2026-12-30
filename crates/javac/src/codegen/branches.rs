@@ -17,6 +17,7 @@ impl<'a> MethodGen<'a> {
             break_goto: false,
             no_chain: opcode == 0xa7 && chain_fixed,
             explicit_no_chain: false,
+            try_exit_goto: false,
         });
     }
 
@@ -41,11 +42,20 @@ impl<'a> MethodGen<'a> {
             break_goto: false,
             no_chain: false,
             explicit_no_chain: false,
+            try_exit_goto: false,
         });
         self.reachable = false;
     }
 
     pub(crate) fn emit_goto_no_chain(&mut self, label: usize) {
+        self.emit_goto_no_chain_kind(label, false);
+    }
+
+    pub(crate) fn emit_goto_try_exit(&mut self, label: usize) {
+        self.emit_goto_no_chain_kind(label, true);
+    }
+
+    fn emit_goto_no_chain_kind(&mut self, label: usize, try_exit: bool) {
         self.chain_fixed = false;
         let stack_after = self.stack.clone();
         self.reference_label(label, stack_after);
@@ -61,6 +71,7 @@ impl<'a> MethodGen<'a> {
             break_goto: false,
             no_chain: true,
             explicit_no_chain: true,
+            try_exit_goto: try_exit,
         });
         self.reachable = false;
     }
@@ -81,6 +92,7 @@ impl<'a> MethodGen<'a> {
             break_goto: true,
             no_chain: false,
             explicit_no_chain: false,
+            try_exit_goto: false,
         });
         self.reachable = false;
     }

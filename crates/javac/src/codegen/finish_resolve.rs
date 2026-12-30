@@ -33,7 +33,7 @@ impl<'a> MethodGen<'a> {
             .fixups
             .iter()
             .filter(|fixup| {
-                !fixup.no_chain
+                (!fixup.no_chain || fixup.try_exit_goto)
                     && !fixup.break_goto
                     && self.code.get(fixup.branch_pc as usize).copied() == Some(0xa7)
             })

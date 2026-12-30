@@ -160,7 +160,16 @@ impl<'a> MethodGen<'a> {
             let statement_count = case.statements.len();
             for (position, statement) in case.statements.iter().enumerate() {
                 if !self.reachable {
-                    break;
+                    if let Stmt::LocalVar {
+                        ty,
+                        declarations,
+                        flags,
+                        ..
+                    } = statement
+                    {
+                        self.declare_unreachable_local(ty, declarations, flags);
+                    }
+                    continue;
                 }
                 let trailing_break = is_last_case
                     && position + 1 == statement_count
@@ -168,7 +177,7 @@ impl<'a> MethodGen<'a> {
                 if trailing_break {
                     self.reference_label(end, Vec::new());
                     self.reachable = false;
-                    break;
+                    continue;
                 }
                 self.emit_stmt(statement);
             }

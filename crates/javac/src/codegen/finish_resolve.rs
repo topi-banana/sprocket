@@ -57,6 +57,15 @@ impl<'a> MethodGen<'a> {
                 let target = self.labels[fixup.label].offset.unwrap_or(code_len);
                 if !fixup.no_chain {
                     resolve_target(target)
+                } else if target < self.code.len() as u32
+                    && self.code.get(target as usize).copied() == Some(0xa7)
+                    && !self
+                        .fixups
+                        .iter()
+                        .any(|other| other.branch_pc == target && other.explicit_no_chain)
+                {
+                    let next = resolve_goto_target(target, &self.code, code_len);
+                    if next < target { next } else { target }
                 } else {
                     target
                 }

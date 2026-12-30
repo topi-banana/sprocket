@@ -53,7 +53,17 @@ impl<'a> OuterNeedScanner<'a> {
                         && outer != self.classes[region.class_idx].internal_name
                     {
                         let is_local = target_class.is_local;
-                        self.mark_chain(region.class_idx, &outer, region.is_ctor, !is_local);
+                        let uses_this = !is_local
+                            && is_subtype(
+                                &JType::Object(
+                                    self.classes[region.class_idx].internal_name.clone(),
+                                ),
+                                &JType::Object(outer.clone()),
+                                self.classes,
+                            );
+                        if !uses_this {
+                            self.mark_chain(region.class_idx, &outer, region.is_ctor, !is_local);
+                        }
                     }
                 }
                 for arg in args {

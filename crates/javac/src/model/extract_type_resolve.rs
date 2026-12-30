@@ -158,6 +158,12 @@ pub(crate) fn type_from_ref(node: &SyntaxNode, ctx: &mut ExtractContext<'_>) -> 
             let name = concrete
                 .child_node(SyntaxKind::QualifiedName)
                 .map_or_else(String::new, |name| non_trivia_text(&name));
+            if name == "var"
+                && !ctx.local_types.contains_key("var")
+                && !ctx.type_var_erasures.contains_key("var")
+            {
+                return JType::Object("var".into());
+            }
             if let Some(erased) = ctx.type_var_erasures.get(&name) {
                 return erased.clone();
             }

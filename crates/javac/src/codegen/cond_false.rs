@@ -15,6 +15,23 @@ impl<'a> MethodGen<'a> {
                 else_expr,
                 ..
             } => {
+                if let Some(cond_value) = self.cond_const_result(cond) {
+                    let after_cond = self.new_label();
+                    if cond_value {
+                        self.emit_cond_true(cond, after_cond);
+                    } else {
+                        self.emit_cond_false(cond, after_cond);
+                    }
+                    self.place_label(after_cond);
+                    if self.reachable {
+                        if cond_value {
+                            self.emit_cond_false(then_expr, target);
+                        } else {
+                            self.emit_cond_false(else_expr, target);
+                        }
+                    }
+                    return;
+                }
                 let then_const = self.eval_const_int(then_expr);
                 let else_const = self.eval_const_int(else_expr);
                 match (then_const, else_const) {

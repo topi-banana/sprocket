@@ -244,6 +244,20 @@ impl<'a> MethodGen<'a> {
                     }
                     return result_ty;
                 }
+                if let Some(cond_value) = self.cond_const_result(cond) {
+                    let after_cond = self.new_label();
+                    self.set_line(cond.line());
+                    if cond_value {
+                        self.emit_cond_true(cond, after_cond);
+                    } else {
+                        self.emit_cond_false(cond, after_cond);
+                    }
+                    self.place_label(after_cond);
+                    let chosen = if cond_value { then_expr } else { else_expr };
+                    self.set_line(chosen.line());
+                    self.emit_expr_as(chosen, &result_ty);
+                    return result_ty;
+                }
                 let else_label = self.new_label();
                 let end_label = self.new_label();
                 self.set_line(cond.line());

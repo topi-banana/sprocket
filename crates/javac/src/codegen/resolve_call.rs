@@ -1,6 +1,65 @@
 use super::*;
 
 impl<'a> MethodGen<'a> {
+    fn intersection_member_gtype(&self, receiver: &Expr) -> Option<GType> {
+        let gty = self.expr_gtype(receiver);
+        match &gty {
+            GType::Intersection(bounds) if bounds.len() > 1 => Some(gty.clone()),
+            GType::TypeVar(name) => match self.type_bounds.get(name) {
+                Some(GType::Intersection(bounds)) if bounds.len() > 1 => Some(gty.clone()),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+    fn method_is_generic(&self, info: &MethodInfo) -> bool {
+        if let Some(generic) = self.method_generic_info(&info.owner, &info.name, &info.descriptor) {
+            return !generic.type_params.is_empty();
+        }
+        false
+    }
+    fn resolve_intersection_method(
+        &self,
+        receiver: &Expr,
+        name: &str,
+        arg_types: &[JType],
+    ) -> Option<MethodInfo> {
+        let gty = self.intersection_member_gtype(receiver)?;
+        let mut candidates: Vec<MethodInfo> = Vec::new();
+        for candidate in self.gtype_candidates(&gty) {
+            let JType::Object(candidate_name) = candidate else {
+                continue;
+            };
+            let mut info = self
+                .program
+                .resolve_method_for(
+                    &candidate_name,
+                    name,
+                    arg_types,
+                    Some(&self.class.internal_name),
+                )
+                .or_else(|| {
+                    external_method_info(self.program, &candidate_name, name, arg_types, false)
+                })?;
+            info.owner = candidate_name;
+            candidates.push(info);
+        }
+        if candidates.is_empty() {
+            return None;
+        }
+        let nongeneric: Vec<MethodInfo> = candidates
+            .iter()
+            .filter(|info| !self.method_is_generic(info))
+            .cloned()
+            .collect();
+        let pool = if nongeneric.is_empty() {
+            candidates
+        } else {
+            nongeneric
+        };
+        pool.into_iter()
+            .max_by(|left, right| left.owner.cmp(&right.owner))
+    }
     pub(crate) fn resolve_call(
         &self,
         callee: &Expr,
@@ -177,6 +236,16 @@ impl<'a> MethodGen<'a> {
                             .map(|info| (info, CallKind::Virtual))
                     }
                     JType::Object(class) => {
+                        if let Some(info) =
+                            self.resolve_intersection_method(receiver, name, &arg_types)
+                        {
+                            let kind = if info.flags & ACC_STATIC != 0 {
+                                CallKind::Static
+                            } else {
+                                CallKind::Virtual
+                            };
+                            return Some((info, kind));
+                        }
                         if class == "java/lang/String" || class == "String" {
                             if let Some(info) = builtin_string_method(name, &arg_types) {
                                 return Some((info, CallKind::Virtual));

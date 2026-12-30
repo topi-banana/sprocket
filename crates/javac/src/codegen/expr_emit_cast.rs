@@ -33,8 +33,10 @@ impl<'a> MethodGen<'a> {
                 }
             }
             if ty.is_reference()
-                && !self.program.is_assignable(&source_ty, ty)
-                && !self.program.is_assignable(&actual_source, ty)
+                && (source_ty == JType::Null
+                    || actual_source == JType::Null
+                    || (!self.program.is_assignable(&source_ty, ty)
+                        && !self.program.is_assignable(&actual_source, ty)))
             {
                 let target_descriptor = ty.descriptor();
                 let target_name = match ty {

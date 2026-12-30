@@ -139,21 +139,6 @@ impl<'a> MethodGen<'a> {
                     alloc::vec![VType::Object("java/lang/Throwable".into())],
                     try_entry_defined.clone(),
                 );
-                self.set_line(block_first_line(finally_block));
-                self.push_scope();
-                let slot = self.allocate_fresh_slot(1);
-                self.emit_store(&throwable_ty, slot);
-                let start_local = self.code.len() as u32;
-                self.declare_local("", throwable_ty.clone(), slot, start_local);
-                self.emit_finalizer_body(index);
-                if self.reachable {
-                    self.set_line(finally_block.closing_line);
-                    self.emit_load(&throwable_ty, slot);
-                    self.pop_stack();
-                    self.emit_op(0xbf);
-                }
-                self.reachable = false;
-                self.pop_scope();
                 let gaps = self.finalizers[index].gaps.clone();
                 let mut startseg = start_pc;
                 let mut gap_index = 0usize;
@@ -182,6 +167,36 @@ impl<'a> MethodGen<'a> {
                         });
                     }
                 }
+                self.set_line(block_first_line(finally_block));
+                self.push_scope();
+                let previous_slot_floor = self.slot_floor;
+                self.slot_floor = self.max_locals;
+                let slot = self.allocate_fresh_slot(1);
+                self.emit_store(&throwable_ty, slot);
+                let start_local = self.code.len() as u32;
+                self.declare_local("", throwable_ty.clone(), slot, start_local);
+                self.emit_finalizer_body(index);
+                let after_gaps = self.finalizers[index].gaps.clone();
+                if after_gaps.len() > gaps.len() {
+                    let gap_start = after_gaps[gaps.len()];
+                    if startseg < gap_start {
+                        self.pending_handlers.push(PendingHandler {
+                            start: startseg,
+                            end: gap_start,
+                            handler: finally_handler,
+                            catch_index: 0,
+                        });
+                    }
+                }
+                if self.reachable {
+                    self.set_line(finally_block.closing_line);
+                    self.emit_load(&throwable_ty, slot);
+                    self.pop_stack();
+                    self.emit_op(0xbf);
+                }
+                self.reachable = false;
+                self.pop_scope();
+                self.slot_floor = previous_slot_floor;
             }
         }
         if has_finally || !has_finally {

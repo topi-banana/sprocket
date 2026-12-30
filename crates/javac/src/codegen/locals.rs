@@ -46,7 +46,7 @@ impl<'a> MethodGen<'a> {
     }
 
     pub(crate) fn allocate_slot(&mut self, size: u16) -> u16 {
-        let mut slot = 0u16;
+        let mut slot = self.slot_floor;
         loop {
             let mut conflict = false;
             for local in &self.locals {

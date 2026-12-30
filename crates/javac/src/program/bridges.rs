@@ -106,6 +106,20 @@ pub(crate) fn signatures_override_equiv(bridge: &MethodDecl, target: &MethodDecl
         )
 }
 
+fn gtype_has_type_var(gtype: &crate::generic::GType) -> bool {
+    use crate::generic::GType;
+    match gtype {
+        GType::TypeVar(_) => true,
+        GType::Array(element) => gtype_has_type_var(element),
+        GType::Object { args, .. } => args.iter().any(gtype_has_type_var),
+        GType::Wildcard { upper, lower } => {
+            gtype_has_type_var(upper) || lower.as_deref().is_some_and(gtype_has_type_var)
+        }
+        GType::Intersection(bounds) => bounds.iter().any(gtype_has_type_var),
+        _ => false,
+    }
+}
+
 pub(crate) fn method_compatible(
     bridge: &MethodDecl,
     target: &MethodDecl,
@@ -123,19 +137,26 @@ pub(crate) fn method_compatible(
     if signatures_override_equiv(bridge, target) {
         return true;
     }
-    let params_ok = bridge
-        .params
-        .iter()
-        .zip(&target.params)
-        .all(|(super_param, sub_param)| {
+    let super_generic_params = bridge
+        .signature
+        .as_deref()
+        .map(crate::generic::parse_method_signature)
+        .map(|generic| generic.params);
+    let params_ok = bridge.params.iter().zip(&target.params).enumerate().all(
+        |(index, (super_param, sub_param))| {
             if super_param.ty == sub_param.ty {
                 true
             } else if super_param.ty.is_reference() && sub_param.ty.is_reference() {
-                is_subtype(&sub_param.ty, &super_param.ty, classes)
+                let generic_param = super_generic_params
+                    .as_ref()
+                    .and_then(|params| params.get(index))
+                    .is_some_and(gtype_has_type_var);
+                generic_param && is_subtype(&sub_param.ty, &super_param.ty, classes)
             } else {
                 false
             }
-        });
+        },
+    );
     if !params_ok {
         return false;
     }

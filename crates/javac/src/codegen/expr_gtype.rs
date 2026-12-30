@@ -187,13 +187,15 @@ impl<'a> MethodGen<'a> {
                     return ty;
                 }
                 if let Some(field) = self.lookup_field_in_current(name) {
-                    return field.ty;
+                    return self.semantic_field_type(None, &field);
                 }
                 JType::Int
             }
             Expr::Field { receiver, name, .. } => self
                 .resolve_field_expr(receiver, name)
-                .map_or(JType::Int, |field| field.ty),
+                .map_or(JType::Int, |field| {
+                    self.semantic_field_type(Some(receiver), &field)
+                }),
             _ => self.expr_type(lhs),
         }
     }

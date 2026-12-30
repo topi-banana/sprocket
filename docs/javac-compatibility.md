@@ -18,15 +18,15 @@ from the compatibility denominator.
 | `.java` files scanned | 5685 |
 | OpenJDK `javac` compiled | 2450 |
 | `sprocket-javac` compiled | 2450 (100.00%) |
-| **Byte-for-byte identical** | **2416 (98.61%)** |
-| Latest run | 2026-12-29T14:44:16Z · `117969dc14f6` |
+| **Byte-for-byte identical** | **2450 (100.00%)** |
+| Latest run | 2026-12-30T10:22:25Z · `a07ef2370c74` |
 
 ## Outcomes
 
 | Outcome | Files |
 | --- | ---: |
-| Byte-for-byte identical | 2416 |
-| Class bytes differ | 34 |
+| Byte-for-byte identical | 2450 |
+| Class bytes differ | 0 |
 | Class set differs | 0 |
 | Compile failed | 0 |
 | Compiler crash | 0 |
@@ -38,12 +38,13 @@ Rates use the OpenJDK-compiled file count as the denominator:
 - **Compatibility** — every emitted class file matches OpenJDK `javac` byte-for-byte.
 
 Full details and failure samples are recorded in `compat/latest.json`; history is
-stored in `compat/history.jsonl` (27 recorded run(s)).
+stored in `compat/history.jsonl` (28 recorded run(s)).
 
 <details>
-<summary>Byte-identical files (2416)</summary>
+<summary>Byte-identical files (2450)</summary>
 
 - `4241573/T4241573.java`
+- `4846262/Native2Ascii.java`
 - `4880220/T4880220.java`
 - `4917091/Test255.java`
 - `4980495/static/p1/A1.java`
@@ -142,8 +143,7 @@ stored in `compat/history.jsonl` (27 recorded run(s)).
 - `AnonymousProtect/P1/priv.java`
 - `AnonymousType.java`
 - `ArrayCast.java`
-- `BadBreak.java`
 
-... and 2316 more.
+... and 2350 more.
 
 </details>

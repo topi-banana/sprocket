@@ -96,4 +96,8 @@ impl<'a> MethodGen<'a> {
         });
         self.reachable = false;
     }
+
+    pub(crate) fn emit_continue_goto(&mut self, label: usize) {
+        self.emit_goto_chain_follow(label);
+    }
 }

@@ -90,7 +90,7 @@ impl<'a> MethodGen<'a> {
                     if !suppress_line {
                         self.set_line(*line);
                     }
-                    self.emit_break_goto(target);
+                    self.emit_continue_goto(target);
                     self.end_finalizer_gaps(depth);
                     self.reachable = false;
                 } else {

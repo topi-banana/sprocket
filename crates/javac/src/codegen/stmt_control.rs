@@ -105,7 +105,19 @@ impl<'a> MethodGen<'a> {
             self.emit_stmt(body);
             self.loops.pop();
             if self.reachable {
-                self.emit_goto_try_exit(head);
+                let single_if_body = match body {
+                    Stmt::If { .. } => true,
+                    Stmt::Block(block) => {
+                        block.statements.len() == 1
+                            && matches!(block.statements[0], Stmt::If { .. })
+                    }
+                    _ => false,
+                };
+                if single_if_body {
+                    self.emit_goto_try_exit(head);
+                } else {
+                    self.emit_goto_no_chain(head);
+                }
             }
         }
         self.place_label(end);

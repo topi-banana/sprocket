@@ -15,7 +15,6 @@ impl<'a> MethodGen<'a> {
             branch_pc,
             label,
             break_goto: false,
-            switch_break: false,
             no_chain: opcode == 0xa7 && chain_fixed,
         });
     }
@@ -39,7 +38,6 @@ impl<'a> MethodGen<'a> {
             branch_pc,
             label,
             break_goto: false,
-            switch_break: false,
             no_chain: false,
         });
         self.reachable = false;
@@ -59,21 +57,12 @@ impl<'a> MethodGen<'a> {
             branch_pc,
             label,
             break_goto: false,
-            switch_break: false,
             no_chain: true,
         });
         self.reachable = false;
     }
 
     pub(crate) fn emit_break_goto(&mut self, label: usize) {
-        self.emit_break_goto_with_switch(label, false);
-    }
-
-    pub(crate) fn emit_switch_break_goto(&mut self, label: usize) {
-        self.emit_break_goto_with_switch(label, true);
-    }
-
-    pub(crate) fn emit_break_goto_with_switch(&mut self, label: usize, switch_break: bool) {
         self.chain_fixed = false;
         let stack_after = self.stack.clone();
         self.reference_label(label, stack_after);
@@ -87,7 +76,6 @@ impl<'a> MethodGen<'a> {
             branch_pc,
             label,
             break_goto: true,
-            switch_break,
             no_chain: false,
         });
         self.reachable = false;

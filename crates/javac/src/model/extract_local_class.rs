@@ -34,10 +34,7 @@ pub(crate) fn extract_local_type_decl(
         enclosing_static: enclosing
             .as_ref()
             .is_some_and(|(_, _, is_static)| *is_static),
-        no_outer_this: ctx.in_ctor_prologue
-            && enclosing
-                .as_ref()
-                .is_some_and(|(method, _, is_static)| method == "<init>" && !*is_static),
+        no_outer_this: false,
     };
     let local_internal = format!("{}${}{}", ctx.current_class, local_index, local_name);
     ctx.local_types.insert(local_name.clone(), local_internal);

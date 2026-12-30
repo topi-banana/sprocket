@@ -11,6 +11,7 @@ pub(crate) struct MethodSig {
     pub is_generic: bool,
     pub is_abstract: bool,
     pub throws: &'static str,
+    pub order: u16,
 }
 
 pub(crate) struct FieldSig {

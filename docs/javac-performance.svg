@@ -7,6 +7,136 @@
 <text x="24" y="56" font-size="12" fill="#57606a">OpenJDK javac corpus workload &#183; lower is better &#183; panel title shows latest sprocket/OpenJDK ratio</text>
 <line x1="660" y1="52" x2="682" y2="52" stroke="#0969da" stroke-width="2.5"/><circle cx="671" cy="52" r="3.5" fill="#0969da"/><text x="690" y="56" font-size="12" fill="#1f2328">sprocket-javac</text>
 <line x1="804" y1="52" x2="826" y2="52" stroke="#1a7f37" stroke-width="2.5" stroke-dasharray="5 3"/><circle cx="815" cy="52" r="3.5" fill="#1a7f37"/><text x="834" y="56" font-size="12" fill="#1f2328">OpenJDK javac</text>
-<text x="480.0" y="451.0" font-size="13" text-anchor="middle" fill="#57606a">No performance history yet</text>
+<rect x="24.00" y="88.00" width="444.00" height="168.00" rx="6" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+<text x="34.00" y="105.00" font-size="13" font-weight="600" fill="#1f2328">Wall time</text>
+<text x="458.00" y="105.00" font-size="11" font-weight="600" text-anchor="end" fill="#0969da">0.027x</text>
+<line x1="90.00" y1="238.00" x2="458.00" y2="238.00" stroke="#d0d7de" stroke-width="1"/>
+<text x="84.00" y="242.00" font-size="10" text-anchor="end" fill="#57606a">0 ms</text>
+<line x1="90.00" y1="196.67" x2="458.00" y2="196.67" stroke="#d0d7de" stroke-width="1" stroke-dasharray="3 4"/>
+<text x="84.00" y="200.67" font-size="10" text-anchor="end" fill="#57606a">666.667 ms</text>
+<line x1="90.00" y1="155.33" x2="458.00" y2="155.33" stroke="#d0d7de" stroke-width="1" stroke-dasharray="3 4"/>
+<text x="84.00" y="159.33" font-size="10" text-anchor="end" fill="#57606a">1.33 s</text>
+<line x1="90.00" y1="114.00" x2="458.00" y2="114.00" stroke="#d0d7de" stroke-width="1" stroke-dasharray="3 4"/>
+<text x="84.00" y="118.00" font-size="10" text-anchor="end" fill="#57606a">2.00 s</text>
+<line x1="90.00" y1="114.00" x2="90.00" y2="238.00" stroke="#57606a" stroke-width="1"/><line x1="90.00" y1="238.00" x2="458.00" y2="238.00" stroke="#57606a" stroke-width="1"/>
+<g><title>2026-12-31T08:59:39Z · commit cd9b44b3 · Wall time: sprocket 51.38 ms vs OpenJDK 1.91 s (0.027x)</title>
+<circle cx="274.00" cy="119.57" r="3" fill="#1a7f37" stroke="#ffffff" stroke-width="1"/>
+<circle cx="274.00" cy="234.81" r="3" fill="#0969da" stroke="#ffffff" stroke-width="1"/>
+</g>
+<rect x="492.00" y="88.00" width="444.00" height="168.00" rx="6" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+<text x="502.00" y="105.00" font-size="13" font-weight="600" fill="#1f2328">CPU time</text>
+<text x="926.00" y="105.00" font-size="11" font-weight="600" text-anchor="end" fill="#0969da">0.009x</text>
+<line x1="558.00" y1="238.00" x2="926.00" y2="238.00" stroke="#d0d7de" stroke-width="1"/>
+<text x="552.00" y="242.00" font-size="10" text-anchor="end" fill="#57606a">0 ms</text>
+<line x1="558.00" y1="196.67" x2="926.00" y2="196.67" stroke="#d0d7de" stroke-width="1" stroke-dasharray="3 4"/>
+<text x="552.00" y="200.67" font-size="10" text-anchor="end" fill="#57606a">3.33 s</text>
+<line x1="558.00" y1="155.33" x2="926.00" y2="155.33" stroke="#d0d7de" stroke-width="1" stroke-dasharray="3 4"/>
+<text x="552.00" y="159.33" font-size="10" text-anchor="end" fill="#57606a">6.67 s</text>
+<line x1="558.00" y1="114.00" x2="926.00" y2="114.00" stroke="#d0d7de" stroke-width="1" stroke-dasharray="3 4"/>
+<text x="552.00" y="118.00" font-size="10" text-anchor="end" fill="#57606a">10.00 s</text>
+<line x1="558.00" y1="114.00" x2="558.00" y2="238.00" stroke="#57606a" stroke-width="1"/><line x1="558.00" y1="238.00" x2="926.00" y2="238.00" stroke="#57606a" stroke-width="1"/>
+<g><title>2026-12-31T08:59:39Z · commit cd9b44b3 · CPU time: sprocket 50.49 ms vs OpenJDK 5.74 s (0.009x)</title>
+<circle cx="742.00" cy="166.85" r="3" fill="#1a7f37" stroke="#ffffff" stroke-width="1"/>
+<circle cx="742.00" cy="237.37" r="3" fill="#0969da" stroke="#ffffff" stroke-width="1"/>
+</g>
+<rect x="24.00" y="274.00" width="444.00" height="168.00" rx="6" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+<text x="34.00" y="291.00" font-size="13" font-weight="600" fill="#1f2328">Peak RSS</text>
+<text x="458.00" y="291.00" font-size="11" font-weight="600" text-anchor="end" fill="#0969da">0.286x</text>
+<line x1="90.00" y1="424.00" x2="458.00" y2="424.00" stroke="#d0d7de" stroke-width="1"/>
+<text x="84.00" y="428.00" font-size="10" text-anchor="end" fill="#57606a">0 B</text>
+<line x1="90.00" y1="382.67" x2="458.00" y2="382.67" stroke="#d0d7de" stroke-width="1" stroke-dasharray="3 4"/>
+<text x="84.00" y="386.67" font-size="10" text-anchor="end" fill="#57606a">63.5783 MiB</text>
+<line x1="90.00" y1="341.33" x2="458.00" y2="341.33" stroke="#d0d7de" stroke-width="1" stroke-dasharray="3 4"/>
+<text x="84.00" y="345.33" font-size="10" text-anchor="end" fill="#57606a">127.157 MiB</text>
+<line x1="90.00" y1="300.00" x2="458.00" y2="300.00" stroke="#d0d7de" stroke-width="1" stroke-dasharray="3 4"/>
+<text x="84.00" y="304.00" font-size="10" text-anchor="end" fill="#57606a">190.735 MiB</text>
+<line x1="90.00" y1="300.00" x2="90.00" y2="424.00" stroke="#57606a" stroke-width="1"/><line x1="90.00" y1="424.00" x2="458.00" y2="424.00" stroke="#57606a" stroke-width="1"/>
+<g><title>2026-12-31T08:59:39Z · commit cd9b44b3 · Peak RSS: sprocket 44.82 MiB vs OpenJDK 156.90 MiB (0.286x)</title>
+<circle cx="274.00" cy="322.00" r="3" fill="#1a7f37" stroke="#ffffff" stroke-width="1"/>
+<circle cx="274.00" cy="394.86" r="3" fill="#0969da" stroke="#ffffff" stroke-width="1"/>
+</g>
+<rect x="492.00" y="274.00" width="444.00" height="168.00" rx="6" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+<text x="502.00" y="291.00" font-size="13" font-weight="600" fill="#1f2328">CPU instructions</text>
+<text x="926.00" y="291.00" font-size="11" font-weight="600" text-anchor="end" fill="#0969da">0.023x</text>
+<line x1="558.00" y1="424.00" x2="926.00" y2="424.00" stroke="#d0d7de" stroke-width="1"/>
+<text x="552.00" y="428.00" font-size="10" text-anchor="end" fill="#57606a">0</text>
+<line x1="558.00" y1="382.67" x2="926.00" y2="382.67" stroke="#d0d7de" stroke-width="1" stroke-dasharray="3 4"/>
+<text x="552.00" y="386.67" font-size="10" text-anchor="end" fill="#57606a">6.66667B</text>
+<line x1="558.00" y1="341.33" x2="926.00" y2="341.33" stroke="#d0d7de" stroke-width="1" stroke-dasharray="3 4"/>
+<text x="552.00" y="345.33" font-size="10" text-anchor="end" fill="#57606a">13.3333B</text>
+<line x1="558.00" y1="300.00" x2="926.00" y2="300.00" stroke="#d0d7de" stroke-width="1" stroke-dasharray="3 4"/>
+<text x="552.00" y="304.00" font-size="10" text-anchor="end" fill="#57606a">20B</text>
+<line x1="558.00" y1="300.00" x2="558.00" y2="424.00" stroke="#57606a" stroke-width="1"/><line x1="558.00" y1="424.00" x2="926.00" y2="424.00" stroke="#57606a" stroke-width="1"/>
+<g><title>2026-12-31T08:59:39Z · commit cd9b44b3 · CPU instructions: sprocket 335.30M vs OpenJDK 14.88B (0.023x)</title>
+<circle cx="742.00" cy="331.72" r="3" fill="#1a7f37" stroke="#ffffff" stroke-width="1"/>
+<circle cx="742.00" cy="421.92" r="3" fill="#0969da" stroke="#ffffff" stroke-width="1"/>
+</g>
+<rect x="24.00" y="460.00" width="444.00" height="168.00" rx="6" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+<text x="34.00" y="477.00" font-size="13" font-weight="600" fill="#1f2328">Allocations</text>
+<text x="458.00" y="477.00" font-size="11" font-weight="600" text-anchor="end" fill="#0969da">1.619x</text>
+<line x1="90.00" y1="610.00" x2="458.00" y2="610.00" stroke="#d0d7de" stroke-width="1"/>
+<text x="84.00" y="614.00" font-size="10" text-anchor="end" fill="#57606a">0</text>
+<line x1="90.00" y1="568.67" x2="458.00" y2="568.67" stroke="#d0d7de" stroke-width="1" stroke-dasharray="3 4"/>
+<text x="84.00" y="572.67" font-size="10" text-anchor="end" fill="#57606a">333.333K</text>
+<line x1="90.00" y1="527.33" x2="458.00" y2="527.33" stroke="#d0d7de" stroke-width="1" stroke-dasharray="3 4"/>
+<text x="84.00" y="531.33" font-size="10" text-anchor="end" fill="#57606a">666.667K</text>
+<line x1="90.00" y1="486.00" x2="458.00" y2="486.00" stroke="#d0d7de" stroke-width="1" stroke-dasharray="3 4"/>
+<text x="84.00" y="490.00" font-size="10" text-anchor="end" fill="#57606a">1M</text>
+<line x1="90.00" y1="486.00" x2="90.00" y2="610.00" stroke="#57606a" stroke-width="1"/><line x1="90.00" y1="610.00" x2="458.00" y2="610.00" stroke="#57606a" stroke-width="1"/>
+<g><title>2026-12-31T08:59:39Z · commit cd9b44b3 · Allocations: sprocket 503.33K vs OpenJDK 310.91K (1.619x)</title>
+<circle cx="274.00" cy="571.45" r="3" fill="#1a7f37" stroke="#ffffff" stroke-width="1"/>
+<circle cx="274.00" cy="547.59" r="3" fill="#0969da" stroke="#ffffff" stroke-width="1"/>
+</g>
+<rect x="492.00" y="460.00" width="444.00" height="168.00" rx="6" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+<text x="502.00" y="477.00" font-size="13" font-weight="600" fill="#1f2328">Allocated bytes</text>
+<text x="926.00" y="477.00" font-size="11" font-weight="600" text-anchor="end" fill="#0969da">4.869x</text>
+<line x1="558.00" y1="610.00" x2="926.00" y2="610.00" stroke="#d0d7de" stroke-width="1"/>
+<text x="552.00" y="614.00" font-size="10" text-anchor="end" fill="#57606a">0 B</text>
+<line x1="558.00" y1="568.67" x2="926.00" y2="568.67" stroke="#d0d7de" stroke-width="1" stroke-dasharray="3 4"/>
+<text x="552.00" y="572.67" font-size="10" text-anchor="end" fill="#57606a">15.8946 MiB</text>
+<line x1="558.00" y1="527.33" x2="926.00" y2="527.33" stroke="#d0d7de" stroke-width="1" stroke-dasharray="3 4"/>
+<text x="552.00" y="531.33" font-size="10" text-anchor="end" fill="#57606a">31.7891 MiB</text>
+<line x1="558.00" y1="486.00" x2="926.00" y2="486.00" stroke="#d0d7de" stroke-width="1" stroke-dasharray="3 4"/>
+<text x="552.00" y="490.00" font-size="10" text-anchor="end" fill="#57606a">47.6837 MiB</text>
+<line x1="558.00" y1="486.00" x2="558.00" y2="610.00" stroke="#57606a" stroke-width="1"/><line x1="558.00" y1="610.00" x2="926.00" y2="610.00" stroke="#57606a" stroke-width="1"/>
+<g><title>2026-12-31T08:59:39Z · commit cd9b44b3 · Allocated bytes: sprocket 31.23 MiB vs OpenJDK 6.41 MiB (4.869x)</title>
+<circle cx="742.00" cy="593.32" r="3" fill="#1a7f37" stroke="#ffffff" stroke-width="1"/>
+<circle cx="742.00" cy="528.78" r="3" fill="#0969da" stroke="#ffffff" stroke-width="1"/>
+</g>
+<rect x="24.00" y="646.00" width="444.00" height="168.00" rx="6" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+<text x="34.00" y="663.00" font-size="13" font-weight="600" fill="#1f2328">I/O bytes</text>
+<text x="458.00" y="663.00" font-size="11" font-weight="600" text-anchor="end" fill="#0969da">0.156x</text>
+<line x1="90.00" y1="796.00" x2="458.00" y2="796.00" stroke="#d0d7de" stroke-width="1"/>
+<text x="84.00" y="800.00" font-size="10" text-anchor="end" fill="#57606a">0 B</text>
+<line x1="90.00" y1="754.67" x2="458.00" y2="754.67" stroke="#d0d7de" stroke-width="1" stroke-dasharray="3 4"/>
+<text x="84.00" y="758.67" font-size="10" text-anchor="end" fill="#57606a">813.802 KiB</text>
+<line x1="90.00" y1="713.33" x2="458.00" y2="713.33" stroke="#d0d7de" stroke-width="1" stroke-dasharray="3 4"/>
+<text x="84.00" y="717.33" font-size="10" text-anchor="end" fill="#57606a">1.58946 MiB</text>
+<line x1="90.00" y1="672.00" x2="458.00" y2="672.00" stroke="#d0d7de" stroke-width="1" stroke-dasharray="3 4"/>
+<text x="84.00" y="676.00" font-size="10" text-anchor="end" fill="#57606a">2.38419 MiB</text>
+<line x1="90.00" y1="672.00" x2="90.00" y2="796.00" stroke="#57606a" stroke-width="1"/><line x1="90.00" y1="796.00" x2="458.00" y2="796.00" stroke="#57606a" stroke-width="1"/>
+<g><title>2026-12-31T08:59:39Z · commit cd9b44b3 · I/O bytes: sprocket 314.91 KiB vs OpenJDK 1.97 MiB (0.156x)</title>
+<circle cx="274.00" cy="693.30" r="3" fill="#1a7f37" stroke="#ffffff" stroke-width="1"/>
+<circle cx="274.00" cy="780.01" r="3" fill="#0969da" stroke="#ffffff" stroke-width="1"/>
+</g>
+<text x="274.00" y="810.00" font-size="9" text-anchor="middle" fill="#57606a">2026-12-31</text>
+<rect x="492.00" y="646.00" width="444.00" height="168.00" rx="6" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+<text x="502.00" y="663.00" font-size="13" font-weight="600" fill="#1f2328">Minor page faults</text>
+<text x="926.00" y="663.00" font-size="11" font-weight="600" text-anchor="end" fill="#0969da">0.067x</text>
+<line x1="558.00" y1="796.00" x2="926.00" y2="796.00" stroke="#d0d7de" stroke-width="1"/>
+<text x="552.00" y="800.00" font-size="10" text-anchor="end" fill="#57606a">0</text>
+<line x1="558.00" y1="754.67" x2="926.00" y2="754.67" stroke="#d0d7de" stroke-width="1" stroke-dasharray="3 4"/>
+<text x="552.00" y="758.67" font-size="10" text-anchor="end" fill="#57606a">16.6667K</text>
+<line x1="558.00" y1="713.33" x2="926.00" y2="713.33" stroke="#d0d7de" stroke-width="1" stroke-dasharray="3 4"/>
+<text x="552.00" y="717.33" font-size="10" text-anchor="end" fill="#57606a">33.3333K</text>
+<line x1="558.00" y1="672.00" x2="926.00" y2="672.00" stroke="#d0d7de" stroke-width="1" stroke-dasharray="3 4"/>
+<text x="552.00" y="676.00" font-size="10" text-anchor="end" fill="#57606a">50K</text>
+<line x1="558.00" y1="672.00" x2="558.00" y2="796.00" stroke="#57606a" stroke-width="1"/><line x1="558.00" y1="796.00" x2="926.00" y2="796.00" stroke="#57606a" stroke-width="1"/>
+<g><title>2026-12-31T08:59:39Z · commit cd9b44b3 · Minor page faults: sprocket 2.68K vs OpenJDK 39.88K (0.067x)</title>
+<circle cx="742.00" cy="697.10" r="3" fill="#1a7f37" stroke="#ffffff" stroke-width="1"/>
+<circle cx="742.00" cy="789.35" r="3" fill="#0969da" stroke="#ffffff" stroke-width="1"/>
+</g>
+<text x="742.00" y="810.00" font-size="9" text-anchor="middle" fill="#57606a">2026-12-31</text>
+<text x="480.0" y="842" font-size="11" text-anchor="middle" fill="#57606a">Recorded runs (newest at right)</text>
 </g>
 </svg>

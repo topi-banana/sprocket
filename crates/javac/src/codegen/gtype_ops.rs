@@ -5,7 +5,7 @@ impl<'a> MethodGen<'a> {
         if let Some(class) = self.program.class_by_internal(name) {
             return class.signature.as_deref().map(parse_class_signature);
         }
-        crate::jdk_generic::class_signature(name).map(parse_class_signature)
+        sprocket_jdk::generic::class_signature(name).map(parse_class_signature)
     }
     pub(crate) fn method_generic_info(
         &self,
@@ -21,7 +21,7 @@ impl<'a> MethodGen<'a> {
                 .and_then(|method| method.signature.as_deref())
                 .map(parse_method_signature);
         }
-        crate::jdk_generic::method_signature(owner, name, descriptor).map(parse_method_signature)
+        sprocket_jdk::generic::method_signature(owner, name, descriptor).map(parse_method_signature)
     }
     pub(crate) fn self_gtype(&self) -> GType {
         let args = self
@@ -276,7 +276,7 @@ impl<'a> MethodGen<'a> {
             None
         };
         let raw = raw.or_else(|| {
-            crate::jdk_generic::field_signature(owner, name, &fallback.descriptor())
+            sprocket_jdk::generic::field_signature(owner, name, &fallback.descriptor())
                 .map(parse_field_signature)
         });
         let raw = raw.unwrap_or_else(|| GType::from_jtype(fallback));

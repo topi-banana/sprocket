@@ -3,7 +3,6 @@ use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::completions::completion_items;
 use crate::json::{Json, array, number, object, string};
 use crate::server::Server;
 
@@ -75,6 +74,7 @@ impl Server {
                     let uri = document.get_str("uri").unwrap_or_default().to_string();
                     let text = document.get_str("text").unwrap_or_default().to_string();
                     self.documents.insert(uri.clone(), text);
+                    self.invalidate_analysis();
                     vec![self.publish_diagnostics(&uri)]
                 } else {
                     Vec::new()
@@ -92,6 +92,7 @@ impl Server {
                 {
                     self.documents.insert(uri.clone(), text.to_string());
                 }
+                self.invalidate_analysis();
                 if self.documents.contains_key(&uri) {
                     vec![self.publish_diagnostics(&uri)]
                 } else {
@@ -107,6 +108,7 @@ impl Server {
                 if let Some(text) = params.get_str("text") {
                     self.documents.insert(uri.clone(), text.to_string());
                 }
+                self.invalidate_analysis();
                 if self.documents.contains_key(&uri) {
                     vec![self.publish_diagnostics(&uri)]
                 } else {
@@ -120,6 +122,7 @@ impl Server {
                     .unwrap_or_default()
                     .to_string();
                 self.documents.remove(&uri);
+                self.invalidate_analysis();
                 let notification = object([
                     ("jsonrpc", string("2.0")),
                     ("method", string("textDocument/publishDiagnostics")),
@@ -144,7 +147,7 @@ impl Server {
                 response(id, result)
             }
             "textDocument/completion" => {
-                let result = completion_items();
+                let result = self.completion(&params);
                 response(id, result)
             }
             _ => {

@@ -20,9 +20,8 @@ fn collect_bridge_super_methods(
         }
         return;
     }
-    if let Some(info) = crate::jdk_lookup::class_info(type_name) {
-        let mut sigs: Vec<&crate::jdk_lookup::MethodSig> =
-            crate::jdk_lookup::methods_of(type_name).collect();
+    if let Some(info) = sprocket_jdk::class_info(type_name) {
+        let mut sigs: Vec<&sprocket_jdk::MethodSig> = sprocket_jdk::methods_of(type_name).collect();
         sigs.sort_by_key(|sig| sig.order);
         for sig in sigs.into_iter().rev() {
             if sig.name != "<init>" && !sig.is_static {
@@ -53,10 +52,10 @@ pub(crate) fn compute_bridges(class: &ClassDecl, classes: &[ClassDecl]) -> Vec<M
                 }
             }
             current = parent.super_name.clone();
-        } else if let Some(info) = crate::jdk_lookup::class_info(&current) {
+        } else if let Some(info) = sprocket_jdk::class_info(&current) {
             extra_interfaces.extend(info.interfaces.iter().map(|value| (*value).to_string()));
-            let mut sigs: Vec<&crate::jdk_lookup::MethodSig> =
-                crate::jdk_lookup::methods_of(&current).collect();
+            let mut sigs: Vec<&sprocket_jdk::MethodSig> =
+                sprocket_jdk::methods_of(&current).collect();
             sigs.sort_by_key(|sig| sig.order);
             for sig in sigs {
                 if sig.name != "<init>" && !sig.is_static {
@@ -118,7 +117,7 @@ pub(crate) fn compute_bridges(class: &ClassDecl, classes: &[ClassDecl]) -> Vec<M
         let next = if let Some(parent) = find_class(classes, &chain_name) {
             collect_bridge_super_methods(&chain_name, classes, &mut ordered_super_methods, 0);
             parent.super_name.clone()
-        } else if let Some(info) = crate::jdk_lookup::class_info(&chain_name) {
+        } else if let Some(info) = sprocket_jdk::class_info(&chain_name) {
             collect_bridge_super_methods(&chain_name, classes, &mut ordered_super_methods, 0);
             if chain_name == "java/lang/Object" {
                 break;

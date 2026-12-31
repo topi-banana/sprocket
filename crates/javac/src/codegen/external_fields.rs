@@ -64,14 +64,17 @@ pub(crate) fn jdk_constant_field(owner: &str, name: &str) -> Option<(JType, Cons
     }
 }
 
-pub(crate) fn field_from_jdk(sig: &'static crate::jdk_table::FieldSig, owner: &str) -> FieldInfo {
+pub(crate) fn field_from_jdk(
+    sig: &'static sprocket_jdk::table::FieldSig,
+    owner: &str,
+) -> FieldInfo {
     let ty = jtype_from_descriptor(sig.desc);
     let constant = match &sig.constant {
-        Some(crate::jdk_table::FieldConstant::Int(value)) => Some(ConstValue::Integer(*value)),
-        Some(crate::jdk_table::FieldConstant::Long(value)) => Some(ConstValue::Long(*value)),
-        Some(crate::jdk_table::FieldConstant::Float(bits)) => Some(ConstValue::Float(*bits)),
-        Some(crate::jdk_table::FieldConstant::Double(bits)) => Some(ConstValue::Double(*bits)),
-        Some(crate::jdk_table::FieldConstant::String(value)) => {
+        Some(sprocket_jdk::table::FieldConstant::Int(value)) => Some(ConstValue::Integer(*value)),
+        Some(sprocket_jdk::table::FieldConstant::Long(value)) => Some(ConstValue::Long(*value)),
+        Some(sprocket_jdk::table::FieldConstant::Float(bits)) => Some(ConstValue::Float(*bits)),
+        Some(sprocket_jdk::table::FieldConstant::Double(bits)) => Some(ConstValue::Double(*bits)),
+        Some(sprocket_jdk::table::FieldConstant::String(value)) => {
             Some(ConstValue::String((*value).to_string()))
         }
         None => None,
@@ -123,8 +126,8 @@ pub(crate) fn resolve_field_in_hierarchy(
             if !class.super_name.is_empty() {
                 stack.push(class.super_name.clone());
             }
-        } else if let Some(info) = crate::jdk_lookup::class_info(&current) {
-            if let Some(sig) = crate::jdk_lookup::find_field(&current, name) {
+        } else if let Some(info) = sprocket_jdk::class_info(&current) {
+            if let Some(sig) = sprocket_jdk::find_field(&current, name) {
                 return Some(field_from_jdk(sig, &current));
             }
             for interface in info.interfaces.iter().rev() {

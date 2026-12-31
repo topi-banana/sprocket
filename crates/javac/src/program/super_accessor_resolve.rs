@@ -28,7 +28,7 @@ pub(crate) fn resolve_super_site(
 ) -> Option<SiteResolved> {
     let resolve_field = |this: &Program| -> Option<FieldInfo> {
         this.resolve_field(lookup, &site.name).or_else(|| {
-            crate::jdk_lookup::find_field_in_hierarchy(lookup, &site.name).map(|sig| {
+            sprocket_jdk::find_field_in_hierarchy(lookup, &site.name).map(|sig| {
                 let mut flags = 0u16;
                 if sig.is_static {
                     flags |= ACC_STATIC;

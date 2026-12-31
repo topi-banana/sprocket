@@ -76,7 +76,7 @@ impl<'a> MethodGen<'a> {
         let mut bindings: BTreeMap<String, GType> = BTreeMap::new();
         let arg_gtypes: Vec<GType> = args.iter().map(|arg| self.expr_gtype(arg)).collect();
         let pack_varargs = self.should_pack_varargs(Some(info), args, &info.params);
-        let is_varargs = info.flags & crate::model::ACC_VARARGS != 0
+        let is_varargs = info.flags & sprocket_semantic::model::ACC_VARARGS != 0
             && matches!(params_pattern.last(), Some(GType::Array(_)));
         if is_varargs && pack_varargs {
             let fixed = params_pattern.len().saturating_sub(1);

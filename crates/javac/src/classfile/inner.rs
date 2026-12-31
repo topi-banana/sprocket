@@ -54,7 +54,7 @@ impl InnerBuilder {
                 class.inner_name.clone(),
                 class.inner_flags,
             )
-        } else if let Some(info) = crate::jdk_lookup::class_info(name) {
+        } else if let Some(info) = sprocket_jdk::class_info(name) {
             if info.inner_name.is_empty() && info.inner_outer.is_empty() && info.inner_flags == 0 {
                 return;
             }

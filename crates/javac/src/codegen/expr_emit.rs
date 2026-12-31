@@ -70,10 +70,12 @@ impl<'a> MethodGen<'a> {
                 let target = self
                     .class_internal_for_name(name)
                     .unwrap_or_else(|| self.class.super_name.clone());
-                let target_is_interface = self
-                    .program
-                    .class_by_internal(&target)
-                    .is_some_and(|class| class.flags & crate::model::ACC_INTERFACE != 0);
+                let target_is_interface =
+                    self.program
+                        .class_by_internal(&target)
+                        .is_some_and(|class| {
+                            class.flags & sprocket_semantic::model::ACC_INTERFACE != 0
+                        });
                 if target == self.class.internal_name
                     || target_is_interface
                     || !self.emit_enclosing_instance(&target)

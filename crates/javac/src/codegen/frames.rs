@@ -127,7 +127,7 @@ impl<'a> MethodGen<'a> {
         while !current.is_empty() {
             let candidate = format!("{current}${name}");
             if self.program.class_by_internal(&candidate).is_some()
-                || crate::jdk_lookup::class_exists(&candidate)
+                || sprocket_jdk::class_exists(&candidate)
             {
                 return Some(candidate);
             }
@@ -151,7 +151,7 @@ impl<'a> MethodGen<'a> {
                 core::iter::once(source.super_name.clone())
                     .chain(source.interfaces.iter().cloned())
                     .collect()
-            } else if let Some(info) = crate::jdk_lookup::class_info(&cls) {
+            } else if let Some(info) = sprocket_jdk::class_info(&cls) {
                 core::iter::once(info.super_name.to_string())
                     .chain(info.interfaces.iter().map(|value| (*value).to_string()))
                     .collect()
@@ -164,7 +164,7 @@ impl<'a> MethodGen<'a> {
                 }
                 let candidate = format!("{parent}${name}");
                 if self.program.class_by_internal(&candidate).is_some()
-                    || crate::jdk_lookup::class_exists(&candidate)
+                    || sprocket_jdk::class_exists(&candidate)
                 {
                     return Some(candidate);
                 }
@@ -208,7 +208,7 @@ impl<'a> MethodGen<'a> {
             }
             let resolved = self.class_internal_for_name(&dotted)?;
             if self.program.class_by_internal(&resolved).is_some()
-                || crate::jdk_lookup::class_info(&resolved).is_some()
+                || sprocket_jdk::class_info(&resolved).is_some()
                 || self.class.declared.values().any(|value| value == &resolved)
                 || self.class.imports.values().any(|value| {
                     let slash = value.replace('.', "/");
@@ -220,7 +220,10 @@ impl<'a> MethodGen<'a> {
         }
         None
     }
-    pub(crate) fn closest_capture(&self, name: &str) -> Option<&crate::model::CaptureVar> {
+    pub(crate) fn closest_capture(
+        &self,
+        name: &str,
+    ) -> Option<&sprocket_semantic::model::CaptureVar> {
         self.class
             .captured_vars
             .iter()

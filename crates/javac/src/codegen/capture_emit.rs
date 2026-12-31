@@ -120,14 +120,14 @@ impl<'a> MethodGen<'a> {
     pub(crate) fn qualified_super_parts(&self, target_name: &str) -> Option<(String, String)> {
         let target = self.class_internal_for_name(target_name)?;
         if let Some(class) = self.program.class_by_internal(&target) {
-            let lookup = if class.flags & crate::model::ACC_INTERFACE != 0 {
+            let lookup = if class.flags & sprocket_semantic::model::ACC_INTERFACE != 0 {
                 target.clone()
             } else {
                 class.super_name.clone()
             };
             return Some((target, lookup));
         }
-        if let Some(info) = crate::jdk_lookup::class_info(&target) {
+        if let Some(info) = sprocket_jdk::class_info(&target) {
             let lookup = if info.is_interface {
                 target.clone()
             } else {

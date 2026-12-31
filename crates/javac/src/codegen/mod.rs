@@ -7,17 +7,17 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::cell::RefCell;
 
-use crate::generic::{
+use crate::pool::ConstantPool;
+use crate::program::{FieldInfo, MethodInfo, Program, assignable_with_boxing, is_subtype};
+use sprocket_semantic::generic::{
     ClassGeneric, GType, MethodGeneric, parse_class_signature, parse_field_signature,
     parse_method_signature, parse_type_signature,
 };
-use crate::model::{
+use sprocket_semantic::model::{
     ACC_PRIVATE, ACC_STATIC, AccessorInfo, AccessorKind, AssignOp, BinOp, Block, ClassDecl,
     ConstValue, Expr, InitItem, JType, MethodDecl, Stmt, SwitchCaseDecl, UnaryOp,
     jtype_from_descriptor, jtypes_from_descriptor, resolve_type_name,
 };
-use crate::pool::ConstantPool;
-use crate::program::{FieldInfo, MethodInfo, Program, assignable_with_boxing, is_subtype};
 
 mod accessor_emit;
 mod assignment;

@@ -12,7 +12,8 @@ impl<'a> MethodGen<'a> {
                 owner: self.class.internal_name.clone(),
                 name: cap.field.clone(),
                 ty: cap.ty.clone(),
-                flags: crate::model::ACC_FINAL | crate::model::ACC_SYNTHETIC,
+                flags: sprocket_semantic::model::ACC_FINAL
+                    | sprocket_semantic::model::ACC_SYNTHETIC,
                 constant: None,
             });
         }
@@ -65,7 +66,8 @@ impl<'a> MethodGen<'a> {
                     owner: self.class.internal_name.clone(),
                     name: cap.field.clone(),
                     ty: cap.ty.clone(),
-                    flags: crate::model::ACC_FINAL | crate::model::ACC_SYNTHETIC,
+                    flags: sprocket_semantic::model::ACC_FINAL
+                        | sprocket_semantic::model::ACC_SYNTHETIC,
                     constant: None,
                 },
                 Vec::new(),

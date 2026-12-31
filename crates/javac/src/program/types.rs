@@ -1,15 +1,6 @@
 use super::*;
 
 #[derive(Debug, Clone)]
-pub(crate) struct FieldInfo {
-    pub owner: String,
-    pub name: String,
-    pub ty: JType,
-    pub flags: u16,
-    pub constant: Option<ConstValue>,
-}
-
-#[derive(Debug, Clone)]
 pub(crate) struct QualifiedSuperAccessor {
     pub acc_owner: String,
     pub name: String,
@@ -17,19 +8,6 @@ pub(crate) struct QualifiedSuperAccessor {
     pub params: Vec<JType>,
     pub return_ty: JType,
     pub has_receiver: bool,
-}
-
-#[derive(Debug, Clone)]
-pub(crate) struct MethodInfo {
-    pub owner: String,
-    pub name: String,
-    pub descriptor: String,
-    pub flags: u16,
-    pub return_ty: JType,
-    pub params: Vec<JType>,
-    pub varargs_generic: bool,
-    #[allow(dead_code)]
-    pub is_constructor: bool,
 }
 
 #[derive(Debug, Clone, Default)]

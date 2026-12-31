@@ -11,5 +11,6 @@ name = "sprocket_types"
 
 [dependencies]
 sprocket-cst = { path = "../cst" }
+sprocket-semantic = { path = "../semantic" }
 
 [lints]

@@ -1,12 +1,12 @@
 use super::*;
 
 fn gtype_alpha_eq(
-    left: &crate::generic::GType,
-    right: &crate::generic::GType,
+    left: &sprocket_semantic::generic::GType,
+    right: &sprocket_semantic::generic::GType,
     left_map: &BTreeMap<String, usize>,
     right_map: &BTreeMap<String, usize>,
 ) -> bool {
-    use crate::generic::GType;
+    use sprocket_semantic::generic::GType;
     match (left, right) {
         (GType::Void, GType::Void) | (GType::Null, GType::Null) => true,
         (GType::Primitive(a), GType::Primitive(b)) => a == b,
@@ -66,8 +66,8 @@ pub(crate) fn signatures_override_equiv(bridge: &MethodDecl, target: &MethodDecl
     let (Some(bridge_sig), Some(target_sig)) = (&bridge.signature, &target.signature) else {
         return false;
     };
-    let bridge_generic = crate::generic::parse_method_signature(bridge_sig);
-    let target_generic = crate::generic::parse_method_signature(target_sig);
+    let bridge_generic = sprocket_semantic::generic::parse_method_signature(bridge_sig);
+    let target_generic = sprocket_semantic::generic::parse_method_signature(target_sig);
     if bridge_generic.type_params.len() != target_generic.type_params.len() {
         return false;
     }
@@ -106,8 +106,8 @@ pub(crate) fn signatures_override_equiv(bridge: &MethodDecl, target: &MethodDecl
         )
 }
 
-fn gtype_has_type_var(gtype: &crate::generic::GType) -> bool {
-    use crate::generic::GType;
+fn gtype_has_type_var(gtype: &sprocket_semantic::generic::GType) -> bool {
+    use sprocket_semantic::generic::GType;
     match gtype {
         GType::TypeVar(_) => true,
         GType::Array(element) => gtype_has_type_var(element),
@@ -140,7 +140,7 @@ pub(crate) fn method_compatible(
     let super_generic_params = bridge
         .signature
         .as_deref()
-        .map(crate::generic::parse_method_signature)
+        .map(sprocket_semantic::generic::parse_method_signature)
         .map(|generic| generic.params);
     let params_ok = bridge.params.iter().zip(&target.params).enumerate().all(
         |(index, (super_param, sub_param))| {
@@ -296,8 +296,8 @@ pub(crate) fn make_accessibility_bridge(
     }
 }
 
-fn gtype_contains_any_typevar(gty: &crate::generic::GType, names: &[String]) -> bool {
-    use crate::generic::GType;
+fn gtype_contains_any_typevar(gty: &sprocket_semantic::generic::GType, names: &[String]) -> bool {
+    use sprocket_semantic::generic::GType;
     match gty {
         GType::TypeVar(name) => names.iter().any(|item| item == name),
         GType::Object { args, .. } => args
@@ -332,8 +332,8 @@ fn class_method_uses_class_typevar(method: &MethodDecl, classes: &[ClassDecl]) -
     let Some(class_signature) = &declaring.signature else {
         return false;
     };
-    let class_generic = crate::generic::parse_class_signature(class_signature);
-    let method_generic = crate::generic::parse_method_signature(signature);
+    let class_generic = sprocket_semantic::generic::parse_class_signature(class_signature);
+    let method_generic = sprocket_semantic::generic::parse_method_signature(signature);
     if method_generic.type_params.is_empty() && class_generic.type_params.is_empty() {
         return false;
     }

@@ -7,7 +7,7 @@ pub(crate) fn compile_methods(
     bootstraps: &mut Vec<BootstrapMethod>,
 ) -> Vec<CompiledMethod> {
     let mut compiled_methods: Vec<CompiledMethod> = Vec::new();
-    let is_enum = class.flags & crate::model::ACC_ENUM != 0;
+    let is_enum = class.flags & sprocket_semantic::model::ACC_ENUM != 0;
     if is_enum {
         // Match javac's constant pool creation order for lowered enum methods.
         let mut slots: Vec<Option<CompiledMethod>> = vec![None; class.methods.len()];
@@ -64,7 +64,7 @@ pub(crate) fn compile_methods(
         let clinit = MethodDecl {
             name: "<clinit>".into(),
             flags: ACC_STATIC,
-            return_ty: crate::model::JType::Void,
+            return_ty: sprocket_semantic::model::JType::Void,
             params: Vec::new(),
             body: None,
             line: class.line,

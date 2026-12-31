@@ -1,5 +1,5 @@
 use super::*;
-use crate::model::LocalDeclaration;
+use sprocket_semantic::model::LocalDeclaration;
 
 impl<'a> MethodGen<'a> {
     pub(crate) fn emit_local_var_stmt(

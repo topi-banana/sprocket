@@ -82,7 +82,8 @@ impl<'a> MethodGen<'a> {
             .fields
             .iter()
             .find(|field| {
-                field.flags & crate::model::ACC_SYNTHETIC != 0 && field.name.starts_with("$VALUES")
+                field.flags & sprocket_semantic::model::ACC_SYNTHETIC != 0
+                    && field.name.starts_with("$VALUES")
             })
             .map_or_else(|| "$VALUES".into(), |field| field.name.clone())
     }

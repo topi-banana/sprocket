@@ -3,7 +3,7 @@ use super::*;
 impl<'a> MethodGen<'a> {
     pub(crate) fn emit_clinit(&mut self) {
         if self.class.has_assertions {
-            if self.class.flags & crate::model::ACC_INTERFACE != 0 {
+            if self.class.flags & sprocket_semantic::model::ACC_INTERFACE != 0 {
                 if let Some(owner) = self.class.assertions_disabled_owner.clone() {
                     self.set_line(self.class.start_line);
                     let field = self.pool.fieldref(&owner, "$assertionsDisabled", "Z");
@@ -48,7 +48,7 @@ impl<'a> MethodGen<'a> {
                 self.emit_u2(0xb3, field);
             }
         }
-        let is_enum = self.class.flags & crate::model::ACC_ENUM != 0;
+        let is_enum = self.class.flags & sprocket_semantic::model::ACC_ENUM != 0;
         if is_enum {
             let class_name = self.class.internal_name.clone();
             let enum_ty = JType::Object(class_name.clone());

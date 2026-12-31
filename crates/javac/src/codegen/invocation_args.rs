@@ -22,7 +22,7 @@ impl<'a> MethodGen<'a> {
         let Some(info) = info else {
             return false;
         };
-        info.flags & crate::model::ACC_VARARGS != 0
+        info.flags & sprocket_semantic::model::ACC_VARARGS != 0
             && !params.is_empty()
             && (args.len() != params.len()
                 || !args.last().is_some_and(|last| {

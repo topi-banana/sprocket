@@ -118,6 +118,36 @@ $ python3 scripts/javac_compat.py benchmark \
 `python3 scripts/javac_compat.py render` re-renders the graph and report from
 the saved history without re-running the benchmark.
 
+## OpenJDK javac performance
+
+`scripts/javac_perf.py` measures how `sprocket-javac` compares with OpenJDK
+`javac` on a fixed workload from the same pinned OpenJDK corpus. Each compiler
+runs in a fresh process, compiles every benchmark source in isolation inside a
+batch helper, and records wall time, CPU time, peak RSS, CPU instructions
+(Callgrind `Ir`), allocation counts and bytes, I/O bytes, page faults, and
+disk I/O. `.github/workflows/javac-performance.yml` runs the benchmark in CI,
+appends the result to `perf/history.jsonl`, and renders the history graph and
+report from that history alongside the compatibility measurement.
+
+![sprocket-javac performance history](docs/javac-performance.svg)
+
+See [docs/javac-performance.md](docs/javac-performance.md) for the latest
+comparison, methodology, and benchmark workload. The full latest report is
+stored in `perf/latest.json` and the workload is selected by `perf/config.json`.
+
+To run the benchmark locally (requires Valgrind for CPU instructions, a C
+compiler for the allocation/I/O helpers, and a JDK):
+
+```console
+$ python3 scripts/javac_perf.py fetch
+$ cargo build --release -p sprocket-javac --bin sprocket-javac
+$ python3 scripts/javac_perf.py benchmark \
+    --compiler target/release/sprocket-javac
+```
+
+`python3 scripts/javac_perf.py render` re-renders the performance graph and
+report from the saved history without re-running the benchmark.
+
 ## `Sprocket.toml`
 
 ```toml

@@ -158,9 +158,23 @@ pub struct Symbol {
     /// Whether the final parameter is varargs.
     pub is_varargs: bool,
     pub modifiers: Modifiers,
+    /// Simple names of annotations attached to this declaration, such as
+    /// `Nullable` or `NonNull`.
+    pub annotations: Vec<String>,
 }
 
 impl Symbol {
+    /// Whether this declaration carries an annotation with `simple_name`.
+    ///
+    /// Qualified annotations are stored by their simple name, but this helper
+    /// also tolerates fully qualified spellings for defensive matching.
+    #[must_use]
+    pub fn has_annotation(&self, simple_name: &str) -> bool {
+        self.annotations.iter().any(|annotation| {
+            annotation == simple_name || annotation.rsplit('.').next() == Some(simple_name)
+        })
+    }
+
     /// Format a compact, human-readable signature for hover/completion.
     #[must_use]
     pub fn signature(&self) -> String {

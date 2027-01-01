@@ -100,6 +100,145 @@ fn fmt_lint_and_typecheck_commands() {
 }
 
 #[test]
+fn lint_honors_manifest_lints() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = "package hello;\npublic class Main {\n    int f(String value) { return value.length(); }\n}\n";
+    write_project(temp.path(), source);
+    let source_path = temp.path().join("src/main/java/hello/Main.java");
+    let manifest_path = temp.path().join("Sprocket.toml");
+    let base_manifest = fs::read_to_string(&manifest_path).unwrap();
+
+    let default = Command::new(binary())
+        .arg("lint")
+        .arg(&source_path)
+        .current_dir(temp.path())
+        .output()
+        .unwrap();
+    assert!(
+        default.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&default.stdout),
+        String::from_utf8_lossy(&default.stderr)
+    );
+
+    fs::write(
+        &manifest_path,
+        format!("{base_manifest}\n[lints.nullability]\nlevel = \"deny\"\ndefault = \"nullable\"\n"),
+    )
+    .unwrap();
+    let denied = Command::new(binary())
+        .arg("lint")
+        .arg(&source_path)
+        .current_dir(temp.path())
+        .output()
+        .unwrap();
+    assert!(!denied.status.success());
+    let combined = format!(
+        "{}{}",
+        String::from_utf8_lossy(&denied.stdout),
+        String::from_utf8_lossy(&denied.stderr)
+    );
+    assert!(combined.contains("[nullability]"), "{combined}");
+    assert!(combined.contains("nullable"), "{combined}");
+
+    fs::write(
+        &manifest_path,
+        format!("{base_manifest}\n[lints.nullability]\nlevel = \"warn\"\nrule = \"enforce\"\n"),
+    )
+    .unwrap();
+    let warned = Command::new(binary())
+        .arg("lint")
+        .arg(&source_path)
+        .current_dir(temp.path())
+        .output()
+        .unwrap();
+    assert!(warned.status.success());
+    let combined = format!(
+        "{}{}",
+        String::from_utf8_lossy(&warned.stdout),
+        String::from_utf8_lossy(&warned.stderr)
+    );
+    assert!(combined.contains("warning"), "{combined}");
+    assert!(combined.contains("missing nullability"), "{combined}");
+
+    fs::write(
+        &manifest_path,
+        format!("{base_manifest}\n[lints]\nnullability = \"allow\"\n"),
+    )
+    .unwrap();
+    let allowed = Command::new(binary())
+        .arg("lint")
+        .arg(&source_path)
+        .current_dir(temp.path())
+        .output()
+        .unwrap();
+    assert!(allowed.status.success());
+    let combined = format!(
+        "{}{}",
+        String::from_utf8_lossy(&allowed.stdout),
+        String::from_utf8_lossy(&allowed.stderr)
+    );
+    assert!(!combined.contains("[nullability]"), "{combined}");
+}
+
+#[test]
+fn lint_honors_workspace_lints_and_member_overrides() {
+    let temp = tempfile::tempdir().unwrap();
+    fs::create_dir_all(temp.path().join("app/src/main/java/demo")).unwrap();
+    fs::write(
+        temp.path().join("Sprocket.toml"),
+        "[workspace]\nmembers = [\"app\"]\n\n[workspace.lints.nullability]\nlevel = \"deny\"\ndefault = \"nullable\"\n",
+    )
+    .unwrap();
+    let member_manifest = temp.path().join("app/Sprocket.toml");
+    fs::write(
+        &member_manifest,
+        "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[lints]\nworkspace = true\n",
+    )
+    .unwrap();
+    fs::write(
+        temp.path().join("app/src/main/java/demo/Main.java"),
+        "package demo; class Main { int f(String value) { return value.length(); } }\n",
+    )
+    .unwrap();
+
+    let denied = Command::new(binary())
+        .arg("lint")
+        .current_dir(temp.path().join("app"))
+        .output()
+        .unwrap();
+    assert!(!denied.status.success());
+    let combined = format!(
+        "{}{}",
+        String::from_utf8_lossy(&denied.stdout),
+        String::from_utf8_lossy(&denied.stderr)
+    );
+    assert!(combined.contains("[nullability]"), "{combined}");
+    assert!(combined.contains("nullable"), "{combined}");
+
+    let mut manifest = fs::read_to_string(&member_manifest).unwrap();
+    manifest.push_str("\n[lints.nullability]\nlevel = \"allow\"\n");
+    fs::write(&member_manifest, manifest).unwrap();
+    let allowed = Command::new(binary())
+        .arg("lint")
+        .current_dir(temp.path().join("app"))
+        .output()
+        .unwrap();
+    assert!(
+        allowed.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&allowed.stdout),
+        String::from_utf8_lossy(&allowed.stderr)
+    );
+    let combined = format!(
+        "{}{}",
+        String::from_utf8_lossy(&allowed.stdout),
+        String::from_utf8_lossy(&allowed.stderr)
+    );
+    assert!(!combined.contains("[nullability]"), "{combined}");
+}
+
+#[test]
 fn lsp_command_speaks_framed_json_rpc() {
     let mut child = Command::new(binary())
         .args(["lsp", "--stdio"])

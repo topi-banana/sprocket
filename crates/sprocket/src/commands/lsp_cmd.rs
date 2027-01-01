@@ -8,8 +8,12 @@ use super::Context as CommandContext;
 use super::args::LspArgs;
 
 #[allow(clippy::significant_drop_tightening)]
-pub(super) fn run(_context: CommandContext<'_>, _args: &LspArgs) -> Result<()> {
-    let mut server = Server::new(LspConfig::default());
+pub(super) fn run(context: CommandContext<'_>, _args: &LspArgs) -> Result<()> {
+    let config = LspConfig {
+        linter: crate::lint_config::load(context.manifest_path, context.target_dir)?,
+        ..LspConfig::default()
+    };
+    let mut server = Server::new(config);
     let mut decoder = FrameDecoder::new();
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();

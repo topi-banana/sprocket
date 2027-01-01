@@ -1,5 +1,5 @@
 {
-  "commit": "cad6afa0fc4fcb8828922f4ca43bb075e1563dfa7d3e83330d4c021567e6bd1d",
+  "commit": "36276a04dfff175e4f1ec19e97cdd2a743dbfae1c144889d383bd8f686ef63f4",
   "corpus": {
     "path": "test/langtools/tools/javac",
     "ref": "1365c76cd4c6deb0b914531f4a23fd5e31460ac0",
@@ -34,7 +34,7 @@
     "processing/model/util/elements/modules/m2/pkg/C.java",
     "tree/TreeKindTest.java"
   ],
-  "generated_at": "2027-01-01T08:24:56Z",
+  "generated_at": "2027-01-01T20:50:38Z",
   "jdk": {
     "version": "openjdk version \"27.0.1.1\" 2026-11-17"
   },
@@ -58,116 +58,116 @@
   "samples": {
     "openjdk": [
       {
-        "cpu_time_ms": 4159.288,
+        "cpu_time_ms": 5277.269,
         "disk_read_bytes": 0,
         "disk_write_bytes": 430080,
-        "involuntary_context_switches": 777,
+        "involuntary_context_switches": 1067,
         "major_page_faults": 0,
-        "max_rss_bytes": 171794432,
-        "minor_page_faults": 41794,
-        "voluntary_context_switches": 3042,
-        "wall_time_ms": 1382.54
+        "max_rss_bytes": 155066368,
+        "minor_page_faults": 38621,
+        "voluntary_context_switches": 3748,
+        "wall_time_ms": 1759.958
       },
       {
-        "cpu_time_ms": 4198.745,
+        "cpu_time_ms": 5331.997,
         "disk_read_bytes": 0,
         "disk_write_bytes": 430080,
-        "involuntary_context_switches": 926,
+        "involuntary_context_switches": 1212,
         "major_page_faults": 0,
-        "max_rss_bytes": 166506496,
-        "minor_page_faults": 40624,
-        "voluntary_context_switches": 3248,
-        "wall_time_ms": 1387.143
+        "max_rss_bytes": 173027328,
+        "minor_page_faults": 40866,
+        "voluntary_context_switches": 3130,
+        "wall_time_ms": 1757.939
       },
       {
-        "cpu_time_ms": 4182.018,
+        "cpu_time_ms": 5306.102,
         "disk_read_bytes": 0,
         "disk_write_bytes": 430080,
-        "involuntary_context_switches": 919,
+        "involuntary_context_switches": 1029,
         "major_page_faults": 0,
-        "max_rss_bytes": 169742336,
-        "minor_page_faults": 41935,
-        "voluntary_context_switches": 3537,
-        "wall_time_ms": 1408.273
+        "max_rss_bytes": 178352128,
+        "minor_page_faults": 42060,
+        "voluntary_context_switches": 3667,
+        "wall_time_ms": 1739.07
       },
       {
-        "cpu_time_ms": 4315.647,
+        "cpu_time_ms": 5561.462,
         "disk_read_bytes": 0,
         "disk_write_bytes": 430080,
-        "involuntary_context_switches": 940,
+        "involuntary_context_switches": 877,
         "major_page_faults": 0,
-        "max_rss_bytes": 166043648,
-        "minor_page_faults": 38828,
-        "voluntary_context_switches": 3074,
-        "wall_time_ms": 1418.89
+        "max_rss_bytes": 169922560,
+        "minor_page_faults": 40068,
+        "voluntary_context_switches": 3106,
+        "wall_time_ms": 1849.616
       },
       {
-        "cpu_time_ms": 4230.759,
+        "cpu_time_ms": 5833.459,
         "disk_read_bytes": 0,
         "disk_write_bytes": 430080,
-        "involuntary_context_switches": 883,
+        "involuntary_context_switches": 1502,
         "major_page_faults": 0,
-        "max_rss_bytes": 174563328,
-        "minor_page_faults": 41246,
-        "voluntary_context_switches": 2711,
-        "wall_time_ms": 1404.759
+        "max_rss_bytes": 172998656,
+        "minor_page_faults": 40793,
+        "voluntary_context_switches": 3198,
+        "wall_time_ms": 1910.055
       }
     ],
     "sprocket": [
       {
-        "cpu_time_ms": 38.031,
+        "cpu_time_ms": 46.716,
         "disk_read_bytes": 0,
         "disk_write_bytes": 397312,
         "involuntary_context_switches": 0,
         "major_page_faults": 0,
-        "max_rss_bytes": 47099904,
-        "minor_page_faults": 2676,
+        "max_rss_bytes": 46792704,
+        "minor_page_faults": 2682,
         "voluntary_context_switches": 2,
-        "wall_time_ms": 38.445
+        "wall_time_ms": 47.35
       },
       {
-        "cpu_time_ms": 38.306,
+        "cpu_time_ms": 48.232,
         "disk_read_bytes": 0,
         "disk_write_bytes": 397312,
         "involuntary_context_switches": 0,
         "major_page_faults": 0,
-        "max_rss_bytes": 47099904,
-        "minor_page_faults": 2683,
+        "max_rss_bytes": 46792704,
+        "minor_page_faults": 2682,
         "voluntary_context_switches": 2,
-        "wall_time_ms": 38.429
+        "wall_time_ms": 49.229
       },
       {
-        "cpu_time_ms": 38.273,
+        "cpu_time_ms": 46.58,
         "disk_read_bytes": 0,
         "disk_write_bytes": 397312,
-        "involuntary_context_switches": 0,
+        "involuntary_context_switches": 1,
         "major_page_faults": 0,
-        "max_rss_bytes": 47099904,
-        "minor_page_faults": 2676,
+        "max_rss_bytes": 46792704,
+        "minor_page_faults": 2685,
         "voluntary_context_switches": 2,
-        "wall_time_ms": 38.446
+        "wall_time_ms": 47.323
       },
       {
-        "cpu_time_ms": 38.402,
+        "cpu_time_ms": 47.325,
         "disk_read_bytes": 0,
         "disk_write_bytes": 397312,
         "involuntary_context_switches": 0,
         "major_page_faults": 0,
-        "max_rss_bytes": 47099904,
+        "max_rss_bytes": 46792704,
         "minor_page_faults": 2681,
         "voluntary_context_switches": 2,
-        "wall_time_ms": 39.457
+        "wall_time_ms": 47.53
       },
       {
-        "cpu_time_ms": 38.31,
+        "cpu_time_ms": 47.939,
         "disk_read_bytes": 0,
         "disk_write_bytes": 397312,
         "involuntary_context_switches": 0,
         "major_page_faults": 0,
-        "max_rss_bytes": 47099904,
-        "minor_page_faults": 2677,
+        "max_rss_bytes": 46792704,
+        "minor_page_faults": 2684,
         "voluntary_context_switches": 2,
-        "wall_time_ms": 38.424
+        "wall_time_ms": 48.177
       }
     ]
   },
@@ -175,46 +175,46 @@
   "summary": {
     "files": 24,
     "openjdk": {
-      "allocation_bytes": 6794880,
-      "allocations": 313631,
-      "cpu_time_ms": 4198.745,
+      "allocation_bytes": 6784128,
+      "allocations": 313295,
+      "cpu_time_ms": 5331.997,
       "disk_read_bytes": 0,
       "disk_write_bytes": 430080,
-      "instructions": 16676336827,
-      "involuntary_context_switches": 919,
+      "instructions": 24032662667,
+      "involuntary_context_switches": 1067,
       "io_bytes": 2070583,
       "io_read_bytes": 1821743,
       "io_write_bytes": 248840,
       "major_page_faults": 0,
-      "max_rss_bytes": 169742336,
-      "minor_page_faults": 41246,
-      "native_allocation_bytes": 571149603,
-      "native_allocations": 111469,
+      "max_rss_bytes": 172998656,
+      "minor_page_faults": 40793,
+      "native_allocation_bytes": 591471682,
+      "native_allocations": 111804,
       "output_bytes": 248698,
-      "voluntary_context_switches": 3074,
-      "wall_time_ms": 1404.759
+      "voluntary_context_switches": 3198,
+      "wall_time_ms": 1759.958
     },
     "ratios": {
-      "allocation_bytes": 4.819671,
-      "allocations": 1.604838,
-      "cpu_time_ms": 0.009123,
+      "allocation_bytes": 4.827309,
+      "allocations": 1.606559,
+      "cpu_time_ms": 0.008876,
       "disk_read_bytes": null,
       "disk_write_bytes": 0.92381,
-      "instructions": 0.020106,
+      "instructions": 0.013952,
       "io_bytes": 0.155736,
       "io_read_bytes": 0.040419,
       "io_write_bytes": 0.999968,
       "major_page_faults": null,
-      "max_rss_bytes": 0.277479,
-      "minor_page_faults": 0.064903,
+      "max_rss_bytes": 0.27048,
+      "minor_page_faults": 0.065747,
       "output_bytes": 1.0,
-      "wall_time_ms": 0.027368
+      "wall_time_ms": 0.027006
     },
     "runs": 5,
     "sprocket": {
       "allocation_bytes": 32749085,
       "allocations": 503327,
-      "cpu_time_ms": 38.306,
+      "cpu_time_ms": 47.325,
       "disk_read_bytes": 0,
       "disk_write_bytes": 397312,
       "instructions": 335300135,
@@ -223,13 +223,13 @@
       "io_read_bytes": 73633,
       "io_write_bytes": 248832,
       "major_page_faults": 0,
-      "max_rss_bytes": 47099904,
-      "minor_page_faults": 2677,
+      "max_rss_bytes": 46792704,
+      "minor_page_faults": 2682,
       "native_allocation_bytes": 32749085,
       "native_allocations": 503327,
       "output_bytes": 248698,
       "voluntary_context_switches": 2,
-      "wall_time_ms": 38.445
+      "wall_time_ms": 47.53
     }
   }
 }

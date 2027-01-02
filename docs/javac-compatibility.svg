@@ -18,144 +18,148 @@
 <line x1="72" y1="86.00" x2="932" y2="86.00" stroke="#d0d7de" stroke-width="1" stroke-dasharray="3 4"/>
 <text x="62" y="90.00" font-size="11" text-anchor="end" fill="#57606a">100%</text>
 <line x1="72" y1="86" x2="72" y2="348" stroke="#57606a" stroke-width="1"/><line x1="72" y1="348" x2="932" y2="348" stroke="#57606a" stroke-width="1"/>
-<polyline fill="none" stroke="#1a7f37" stroke-width="2.5" stroke-dasharray="5 3" points="72.00,272.07 99.74,272.07 127.48,272.07 155.23,272.07 182.97,272.10 210.71,86.21 238.45,86.21 266.19,86.21 293.94,86.21 321.68,86.00 349.42,86.00 377.16,86.00 404.90,86.00 432.65,86.00 460.39,86.00 488.13,86.00 515.87,86.00 543.61,86.00 571.35,86.00 599.10,86.00 626.84,86.00 654.58,86.00 682.32,86.00 710.06,86.00 737.81,86.00 765.55,86.00 793.29,86.00 821.03,86.00 848.77,86.00 876.52,86.00 904.26,86.00 932.00,86.00"/>
-<polyline fill="none" stroke="#0969da" stroke-width="2.5" points="72.00,307.04 99.74,307.04 127.48,307.04 155.23,307.04 182.97,307.06 210.71,161.71 238.45,162.68 266.19,162.68 293.94,162.68 321.68,105.57 349.42,105.56 377.16,105.57 404.90,105.57 432.65,105.57 460.39,105.57 488.13,94.98 515.87,94.98 543.61,93.49 571.35,92.31 599.10,91.03 626.84,90.71 654.58,90.17 682.32,90.17 710.06,89.96 737.81,89.85 765.55,89.63 793.29,89.64 821.03,86.00 848.77,86.00 876.52,86.00 904.26,86.00 932.00,86.00"/>
+<polyline fill="none" stroke="#1a7f37" stroke-width="2.5" stroke-dasharray="5 3" points="72.00,272.07 98.88,272.07 125.75,272.07 152.62,272.07 179.50,272.10 206.38,86.21 233.25,86.21 260.12,86.21 287.00,86.21 313.88,86.00 340.75,86.00 367.62,86.00 394.50,86.00 421.38,86.00 448.25,86.00 475.12,86.00 502.00,86.00 528.88,86.00 555.75,86.00 582.62,86.00 609.50,86.00 636.38,86.00 663.25,86.00 690.12,86.00 717.00,86.00 743.88,86.00 770.75,86.00 797.62,86.00 824.50,86.00 851.38,86.00 878.25,86.00 905.12,86.00 932.00,86.00"/>
+<polyline fill="none" stroke="#0969da" stroke-width="2.5" points="72.00,307.04 98.88,307.04 125.75,307.04 152.62,307.04 179.50,307.06 206.38,161.71 233.25,162.68 260.12,162.68 287.00,162.68 313.88,105.57 340.75,105.56 367.62,105.57 394.50,105.57 421.38,105.57 448.25,105.57 475.12,94.98 502.00,94.98 528.88,93.49 555.75,92.31 582.62,91.03 609.50,90.71 636.38,90.17 663.25,90.17 690.12,89.96 717.00,89.85 743.88,89.63 770.75,89.64 797.62,86.00 824.50,86.00 851.38,86.00 878.25,86.00 905.12,86.00 932.00,86.00"/>
 <g><title>2026-12-23T06:44:42Z · commit 46953bd7 (dirty) · byte-exact 15.63% (383/2450) · compiled 28.98% (710/2450)</title>
 <circle cx="72.00" cy="272.07" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
 <circle cx="72.00" cy="307.04" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
 <g><title>2026-12-24T06:58:19Z · commit 77ce7388 · byte-exact 15.63% (383/2450) · compiled 28.98% (710/2450)</title>
-<circle cx="99.74" cy="272.07" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
-<circle cx="99.74" cy="307.04" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="98.88" cy="272.07" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="98.88" cy="307.04" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
 <g><title>2026-12-24T08:41:27Z · commit 21ae6e47 · byte-exact 15.63% (383/2450) · compiled 28.98% (710/2450)</title>
-<circle cx="127.48" cy="272.07" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
-<circle cx="127.48" cy="307.04" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="125.75" cy="272.07" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="125.75" cy="307.04" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
 <g><title>2026-12-24T10:09:11Z · commit 3532444b · byte-exact 15.63% (383/2450) · compiled 28.98% (710/2450)</title>
-<circle cx="155.23" cy="272.07" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
-<circle cx="155.23" cy="307.04" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="152.62" cy="272.07" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="152.62" cy="307.04" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
 <g><title>2026-12-24T14:15:52Z · commit 69bb92fd · byte-exact 15.63% (383/2451) · compiled 28.97% (710/2451)</title>
-<circle cx="182.97" cy="272.10" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
-<circle cx="182.97" cy="307.06" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="179.50" cy="272.10" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="179.50" cy="307.06" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
 <g><title>2026-12-23T16:11:56Z · commit 40808ca8 (dirty) · byte-exact 71.10% (1742/2450) · compiled 99.92% (2448/2450)</title>
-<circle cx="210.71" cy="86.21" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
-<circle cx="210.71" cy="161.71" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="206.38" cy="86.21" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="206.38" cy="161.71" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
 <g><title>2026-12-24T16:20:04Z · commit 5931e448 · byte-exact 70.73% (1733/2450) · compiled 99.92% (2448/2450)</title>
-<circle cx="238.45" cy="86.21" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
-<circle cx="238.45" cy="162.68" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="233.25" cy="86.21" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="233.25" cy="162.68" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
 <g><title>2026-12-24T18:32:08Z · commit 5a187ac6 · byte-exact 70.73% (1733/2450) · compiled 99.92% (2448/2450)</title>
-<circle cx="266.19" cy="86.21" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
-<circle cx="266.19" cy="162.68" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="260.12" cy="86.21" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="260.12" cy="162.68" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
 <g><title>2026-12-25T06:18:37Z · commit cc993fc3 · byte-exact 70.73% (1733/2450) · compiled 99.92% (2448/2450)</title>
-<circle cx="293.94" cy="86.21" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
-<circle cx="293.94" cy="162.68" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="287.00" cy="86.21" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="287.00" cy="162.68" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
 <g><title>2026-12-25T07:59:29Z · commit 6dd81a46 · byte-exact 92.53% (2267/2450) · compiled 100.00% (2450/2450)</title>
-<circle cx="321.68" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
-<circle cx="321.68" cy="105.57" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="313.88" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="313.88" cy="105.57" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
 <g><title>2026-12-25T08:22:16Z · commit ea5b30b1 · byte-exact 92.53% (2268/2451) · compiled 100.00% (2451/2451)</title>
-<circle cx="349.42" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
-<circle cx="349.42" cy="105.56" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="340.75" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="340.75" cy="105.56" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
 <g><title>2026-12-25T09:03:46Z · commit f84f9eca · byte-exact 92.53% (2267/2450) · compiled 100.00% (2450/2450)</title>
-<circle cx="377.16" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
-<circle cx="377.16" cy="105.57" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="367.62" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="367.62" cy="105.57" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
 <g><title>2026-12-25T11:22:51Z · commit 4385dcce · byte-exact 92.53% (2267/2450) · compiled 100.00% (2450/2450)</title>
-<circle cx="404.90" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
-<circle cx="404.90" cy="105.57" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="394.50" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="394.50" cy="105.57" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
 <g><title>2026-12-25T13:19:35Z · commit ab36401a · byte-exact 92.53% (2267/2450) · compiled 100.00% (2450/2450)</title>
-<circle cx="432.65" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
-<circle cx="432.65" cy="105.57" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="421.38" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="421.38" cy="105.57" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
 <g><title>2026-12-25T15:55:38Z · commit 147a8b8e · byte-exact 92.53% (2267/2450) · compiled 100.00% (2450/2450)</title>
-<circle cx="460.39" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
-<circle cx="460.39" cy="105.57" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="448.25" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="448.25" cy="105.57" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
 <g><title>2026-12-26T02:59:54Z · commit bf80b7ed · byte-exact 96.57% (2366/2450) · compiled 100.00% (2450/2450)</title>
-<circle cx="488.13" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
-<circle cx="488.13" cy="94.98" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="475.12" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="475.12" cy="94.98" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
 <g><title>2026-12-26T07:03:41Z · commit ed30a573 · byte-exact 96.57% (2366/2450) · compiled 100.00% (2450/2450)</title>
-<circle cx="515.87" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
-<circle cx="515.87" cy="94.98" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="502.00" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="502.00" cy="94.98" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
 <g><title>2026-12-26T09:44:02Z · commit 7c62cfd0 · byte-exact 97.14% (2380/2450) · compiled 100.00% (2450/2450)</title>
-<circle cx="543.61" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
-<circle cx="543.61" cy="93.49" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="528.88" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="528.88" cy="93.49" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
 <g><title>2026-12-27T12:12:16Z · commit cd051341 · byte-exact 97.59% (2391/2450) · compiled 100.00% (2450/2450)</title>
-<circle cx="571.35" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
-<circle cx="571.35" cy="92.31" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="555.75" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="555.75" cy="92.31" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
 <g><title>2026-12-28T00:31:00Z · commit 86afbdd4 · byte-exact 98.08% (2403/2450) · compiled 100.00% (2450/2450)</title>
-<circle cx="599.10" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
-<circle cx="599.10" cy="91.03" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="582.62" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="582.62" cy="91.03" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
 <g><title>2026-12-28T04:18:10Z · commit 7f2b260c · byte-exact 98.20% (2406/2450) · compiled 100.00% (2450/2450)</title>
-<circle cx="626.84" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
-<circle cx="626.84" cy="90.71" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="609.50" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="609.50" cy="90.71" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
 <g><title>2026-12-28T07:01:33Z · commit 489724bd · byte-exact 98.41% (2411/2450) · compiled 100.00% (2450/2450)</title>
-<circle cx="654.58" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
-<circle cx="654.58" cy="90.17" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="636.38" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="636.38" cy="90.17" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
 <g><title>2026-12-28T11:24:42Z · commit 11c25063 · byte-exact 98.41% (2411/2450) · compiled 100.00% (2450/2450)</title>
-<circle cx="682.32" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
-<circle cx="682.32" cy="90.17" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="663.25" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="663.25" cy="90.17" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
 <g><title>2026-12-28T22:48:57Z · commit fd044188 · byte-exact 98.49% (2414/2451) · compiled 100.00% (2451/2451)</title>
-<circle cx="710.06" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
-<circle cx="710.06" cy="89.96" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="690.12" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="690.12" cy="89.96" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
 <g><title>2026-12-29T05:46:02Z · commit fbf54d54 · byte-exact 98.53% (2414/2450) · compiled 100.00% (2450/2450)</title>
-<circle cx="737.81" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
-<circle cx="737.81" cy="89.85" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="717.00" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="717.00" cy="89.85" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
 <g><title>2026-12-29T12:57:09Z · commit 30ed62dd · byte-exact 98.61% (2417/2451) · compiled 100.00% (2451/2451)</title>
-<circle cx="765.55" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
-<circle cx="765.55" cy="89.63" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="743.88" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="743.88" cy="89.63" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
 <g><title>2026-12-29T14:44:16Z · commit 117969dc · byte-exact 98.61% (2416/2450) · compiled 100.00% (2450/2450)</title>
-<circle cx="793.29" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
-<circle cx="793.29" cy="89.64" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="770.75" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="770.75" cy="89.64" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
 <g><title>2026-12-30T10:22:25Z · commit a07ef237 · byte-exact 100.00% (2450/2450) · compiled 100.00% (2450/2450)</title>
-<circle cx="821.03" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
-<circle cx="821.03" cy="86.00" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="797.62" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="797.62" cy="86.00" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
 <g><title>2026-12-31T07:33:22Z · commit 58172a00 · byte-exact 100.00% (2450/2450) · compiled 100.00% (2450/2450)</title>
-<circle cx="848.77" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
-<circle cx="848.77" cy="86.00" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="824.50" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="824.50" cy="86.00" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
 <g><title>2026-12-31T09:03:35Z · commit cd9b44b3 · byte-exact 100.00% (2450/2450) · compiled 100.00% (2450/2450)</title>
-<circle cx="876.52" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
-<circle cx="876.52" cy="86.00" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="851.38" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="851.38" cy="86.00" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
 <g><title>2027-01-01T08:32:29Z · commit cad6afa0 · byte-exact 100.00% (2450/2450) · compiled 100.00% (2450/2450)</title>
-<circle cx="904.26" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
-<circle cx="904.26" cy="86.00" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="878.25" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="878.25" cy="86.00" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
 <g><title>2027-01-01T20:53:57Z · commit 36276a04 · byte-exact 100.00% (2450/2450) · compiled 100.00% (2450/2450)</title>
+<circle cx="905.12" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="905.12" cy="86.00" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+</g>
+<g><title>2027-01-02T06:25:42Z · commit 15fa686f · byte-exact 100.00% (2450/2450) · compiled 100.00% (2450/2450)</title>
 <circle cx="932.00" cy="86.00" r="4" fill="#1a7f37" stroke="#ffffff" stroke-width="1.5"/>
 <circle cx="932.00" cy="86.00" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
 </g>
 <text x="924.00" y="78.00" font-size="11" font-weight="600" text-anchor="end" fill="#0969da">100.00%</text>
 <text x="924.00" y="101.00" font-size="11" font-weight="600" text-anchor="end" fill="#1a7f37">100.00%</text>
 <text x="72.00" y="384" font-size="11" text-anchor="start" fill="#57606a">2026-12-23</text>
-<text x="266.19" y="384" font-size="11" text-anchor="middle" fill="#57606a">2026-12-24</text>
-<text x="460.39" y="384" font-size="11" text-anchor="middle" fill="#57606a">2026-12-25</text>
-<text x="654.58" y="384" font-size="11" text-anchor="middle" fill="#57606a">2026-12-28</text>
-<text x="848.77" y="384" font-size="11" text-anchor="middle" fill="#57606a">2026-12-31</text>
-<text x="932.00" y="384" font-size="11" text-anchor="end" fill="#57606a">2027-01-01</text>
+<text x="260.12" y="384" font-size="11" text-anchor="middle" fill="#57606a">2026-12-24</text>
+<text x="448.25" y="384" font-size="11" text-anchor="middle" fill="#57606a">2026-12-25</text>
+<text x="636.38" y="384" font-size="11" text-anchor="middle" fill="#57606a">2026-12-28</text>
+<text x="824.50" y="384" font-size="11" text-anchor="middle" fill="#57606a">2026-12-31</text>
+<text x="932.00" y="384" font-size="11" text-anchor="end" fill="#57606a">2027-01-02</text>
 <text x="502.0" y="408" font-size="11" text-anchor="middle" fill="#57606a">Recorded runs (newest at right)</text>
 </g>
 </svg>

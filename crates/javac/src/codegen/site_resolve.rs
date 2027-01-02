@@ -71,8 +71,8 @@ impl<'a> MethodGen<'a> {
                         JType::Object(class) => {
                             let is_interface =
                                 self.program.class_by_internal(&class).is_some_and(|entry| {
-                                    entry.flags & crate::model::ACC_INTERFACE != 0
-                                }) || crate::jdk_lookup::is_interface(&class);
+                                    entry.flags & sprocket_semantic::model::ACC_INTERFACE != 0
+                                }) || sprocket_jdk::is_interface(&class);
                             let owner_is_applicable = info.owner == class
                                 || self.program.is_assignable(
                                     &JType::Object(class.clone()),
@@ -84,7 +84,7 @@ impl<'a> MethodGen<'a> {
                                 && matches!(
                                     self.program.class_by_internal(&info.owner),
                                     Some(owner_class)
-                                        if owner_class.flags & crate::model::ACC_INTERFACE != 0
+                                        if owner_class.flags & sprocket_semantic::model::ACC_INTERFACE != 0
                                 )
                             {
                                 info.owner.clone()

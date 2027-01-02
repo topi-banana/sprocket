@@ -36,7 +36,7 @@ impl<'a> MethodGen<'a> {
             .class_by_internal(type_name)
             .and_then(|class| class.outer_field.as_ref().map(|_| class.outer.clone()))
             .flatten();
-        let captured: Vec<crate::model::CaptureVar> = self
+        let captured: Vec<sprocket_semantic::model::CaptureVar> = self
             .program
             .class_by_internal(type_name)
             .map(|class| class.captured_vars.clone())

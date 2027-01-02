@@ -1004,8 +1004,14 @@ name = "sprocket-javac"
 version = "0.1.0"
 dependencies = [
  "sprocket-cst",
+ "sprocket-jdk",
+ "sprocket-semantic",
  "tempfile",
 ]
+
+[[package]]
+name = "sprocket-jdk"
+version = "0.1.0"
 
 [[package]]
 name = "sprocket-linter"
@@ -1019,10 +1025,17 @@ dependencies = [
 name = "sprocket-lsp"
 version = "0.1.0"
 dependencies = [
- "sprocket-cst",
  "sprocket-formatter",
  "sprocket-linter",
  "sprocket-types",
+]
+
+[[package]]
+name = "sprocket-semantic"
+version = "0.1.0"
+dependencies = [
+ "sprocket-cst",
+ "sprocket-jdk",
 ]
 
 [[package]]
@@ -1030,6 +1043,7 @@ name = "sprocket-types"
 version = "0.1.0"
 dependencies = [
  "sprocket-cst",
+ "sprocket-semantic",
 ]
 
 [[package]]

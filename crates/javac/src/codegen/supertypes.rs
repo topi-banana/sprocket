@@ -24,16 +24,14 @@ impl<'a> MethodGen<'a> {
                     out.push(ty.clone());
                     return;
                 }
-                let is_interface = self
-                    .program
-                    .class_by_internal(name)
-                    .is_some_and(|class| class.flags & crate::model::ACC_INTERFACE != 0)
-                    || crate::jdk_lookup::is_interface(name);
+                let is_interface = self.program.class_by_internal(name).is_some_and(|class| {
+                    class.flags & sprocket_semantic::model::ACC_INTERFACE != 0
+                }) || sprocket_jdk::is_interface(name);
                 out.push(ty.clone());
                 let (super_name, interfaces) =
                     if let Some(class) = self.program.class_by_internal(name) {
                         (class.super_name.clone(), class.interfaces.clone())
-                    } else if let Some(info) = crate::jdk_lookup::class_info(name) {
+                    } else if let Some(info) = sprocket_jdk::class_info(name) {
                         (
                             info.super_name.to_string(),
                             info.interfaces.iter().map(|s| (*s).to_string()).collect(),
@@ -135,8 +133,8 @@ impl<'a> MethodGen<'a> {
             JType::Object(name) => {
                 self.program
                     .class_by_internal(name)
-                    .is_some_and(|class| class.flags & crate::model::ACC_INTERFACE != 0)
-                    || crate::jdk_lookup::is_interface(name)
+                    .is_some_and(|class| class.flags & sprocket_semantic::model::ACC_INTERFACE != 0)
+                    || sprocket_jdk::is_interface(name)
             }
             _ => false,
         };

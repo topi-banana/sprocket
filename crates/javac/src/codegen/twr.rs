@@ -3,7 +3,7 @@ use super::*;
 impl<'a> MethodGen<'a> {
     pub(crate) fn emit_twr(
         &mut self,
-        resources: &[crate::model::ResourceDecl],
+        resources: &[sprocket_semantic::model::ResourceDecl],
         body: &Block,
         try_line: u32,
         root_multiple: bool,
@@ -238,10 +238,10 @@ impl<'a> MethodGen<'a> {
                     !method.is_constructor
                         && method.name == "close"
                         && method.descriptor == "()V"
-                        && method.flags & crate::model::ACC_STATIC == 0
+                        && method.flags & sprocket_semantic::model::ACC_STATIC == 0
                 })
-            } else if crate::jdk_lookup::class_info(owner).is_some() {
-                crate::jdk_lookup::methods_of(owner).any(|sig| {
+            } else if sprocket_jdk::class_info(owner).is_some() {
+                sprocket_jdk::methods_of(owner).any(|sig| {
                     sig.name == "close" && sig.params.is_empty() && sig.ret == "V" && !sig.is_static
                 })
             } else {
@@ -251,8 +251,8 @@ impl<'a> MethodGen<'a> {
         let is_interface = |owner: &str| -> bool {
             self.program
                 .class_by_internal(owner)
-                .is_some_and(|class| class.flags & crate::model::ACC_INTERFACE != 0)
-                || crate::jdk_lookup::is_interface(owner)
+                .is_some_and(|class| class.flags & sprocket_semantic::model::ACC_INTERFACE != 0)
+                || sprocket_jdk::is_interface(owner)
         };
         if is_interface(name) {
             if declares_close(name) {
@@ -268,7 +268,7 @@ impl<'a> MethodGen<'a> {
                 }
                 if let Some(class) = self.program.class_by_internal(&current) {
                     current = class.super_name.clone();
-                } else if let Some(info) = crate::jdk_lookup::class_info(&current) {
+                } else if let Some(info) = sprocket_jdk::class_info(&current) {
                     current = info.super_name.to_string();
                 } else {
                     break;
@@ -288,7 +288,7 @@ impl<'a> MethodGen<'a> {
                 if let Some(class) = self.program.class_by_internal(&current) {
                     stack.extend(class.interfaces.iter().cloned());
                     current = class.super_name.clone();
-                } else if let Some(info) = crate::jdk_lookup::class_info(&current) {
+                } else if let Some(info) = sprocket_jdk::class_info(&current) {
                     stack.extend(info.interfaces.iter().map(|item| (*item).to_string()));
                     current = info.super_name.to_string();
                 } else {
@@ -309,7 +309,7 @@ impl<'a> MethodGen<'a> {
             visited.push(current.clone());
             if let Some(class) = self.program.class_by_internal(&current) {
                 stack.extend(class.interfaces.iter().cloned());
-            } else if let Some(info) = crate::jdk_lookup::class_info(&current) {
+            } else if let Some(info) = sprocket_jdk::class_info(&current) {
                 stack.extend(info.interfaces.iter().map(|item| (*item).to_string()));
             }
             if declares_close(&current) {

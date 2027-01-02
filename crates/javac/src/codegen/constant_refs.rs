@@ -1,7 +1,7 @@
 use super::*;
 
 pub(crate) fn collect_constant_refs(program: &Program, class: &ClassDecl) -> Vec<String> {
-    use crate::model::{AnnotationDecl, AnnotationValue};
+    use sprocket_semantic::model::{AnnotationDecl, AnnotationValue};
     let _ = (
         core::marker::PhantomData::<AnnotationDecl>,
         core::marker::PhantomData::<AnnotationValue>,
@@ -98,16 +98,24 @@ pub(crate) fn collect_constant_refs(program: &Program, class: &ClassDecl) -> Vec
                 }
             }
             1 => {
-                if let crate::model::InitItem::Field { expr, .. } = &class.instance_init[index] {
+                if let sprocket_semantic::model::InitItem::Field { expr, .. } =
+                    &class.instance_init[index]
+                {
                     scanner.scan_expr_refs(expr, &mut out);
-                } else if let crate::model::InitItem::Block(block) = &class.instance_init[index] {
+                } else if let sprocket_semantic::model::InitItem::Block(block) =
+                    &class.instance_init[index]
+                {
                     scanner.scan_block_refs(block, &mut out);
                 }
             }
             2 => {
-                if let crate::model::InitItem::Field { expr, .. } = &class.static_init[index] {
+                if let sprocket_semantic::model::InitItem::Field { expr, .. } =
+                    &class.static_init[index]
+                {
                     scanner.scan_expr_refs(expr, &mut out);
-                } else if let crate::model::InitItem::Block(block) = &class.static_init[index] {
+                } else if let sprocket_semantic::model::InitItem::Block(block) =
+                    &class.static_init[index]
+                {
                     scanner.scan_block_refs(block, &mut out);
                 }
             }
@@ -132,9 +140,9 @@ pub(crate) fn collect_constant_refs(program: &Program, class: &ClassDecl) -> Vec
     out
 }
 
-pub(crate) fn init_item_line(item: &crate::model::InitItem) -> u32 {
+pub(crate) fn init_item_line(item: &sprocket_semantic::model::InitItem) -> u32 {
     match item {
-        crate::model::InitItem::Field { line, .. } => *line,
-        crate::model::InitItem::Block(block) => block_first_line(block),
+        sprocket_semantic::model::InitItem::Field { line, .. } => *line,
+        sprocket_semantic::model::InitItem::Block(block) => block_first_line(block),
     }
 }

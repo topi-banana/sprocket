@@ -1,7 +1,7 @@
 use super::*;
 
 pub(crate) fn jdk_method_info(
-    sig: &'static crate::jdk_table::MethodSig,
+    sig: &'static sprocket_jdk::table::MethodSig,
     owner: &str,
 ) -> MethodInfo {
     let params = jtypes_from_descriptor(sig.params);
@@ -11,10 +11,10 @@ pub(crate) fn jdk_method_info(
         flags |= ACC_STATIC;
     }
     if sig.is_interface {
-        flags |= crate::model::ACC_INTERFACE;
+        flags |= sprocket_semantic::model::ACC_INTERFACE;
     }
     if sig.is_varargs {
-        flags |= crate::model::ACC_VARARGS;
+        flags |= sprocket_semantic::model::ACC_VARARGS;
     }
     MethodInfo {
         owner: owner.to_string(),
@@ -47,7 +47,7 @@ pub(crate) fn method_candidates(program: &Program, start: &str, name: &str) -> V
                 if !constructor
                     && !is_start
                     && method.flags & ACC_STATIC != 0
-                    && class.flags & crate::model::ACC_INTERFACE != 0
+                    && class.flags & sprocket_semantic::model::ACC_INTERFACE != 0
                 {
                     continue;
                 }
@@ -75,8 +75,8 @@ pub(crate) fn method_candidates(program: &Program, start: &str, name: &str) -> V
                 }
                 stack.push(class.super_name.clone());
             }
-        } else if let Some(info) = crate::jdk_lookup::class_info(&current) {
-            for sig in crate::jdk_lookup::methods_named(&current, name) {
+        } else if let Some(info) = sprocket_jdk::class_info(&current) {
+            for sig in sprocket_jdk::methods_named(&current, name) {
                 if !constructor && !is_start && sig.is_static && info.is_interface {
                     continue;
                 }

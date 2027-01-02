@@ -60,7 +60,7 @@ impl<'a> MethodGen<'a> {
             return None;
         }
         let class = self.program.class_by_internal(owner)?;
-        let mut best: Option<&crate::model::MethodDecl> = None;
+        let mut best: Option<&sprocket_semantic::model::MethodDecl> = None;
         for method in &class.methods {
             if method.is_constructor
                 || method.bridge.is_some()
@@ -130,7 +130,7 @@ impl<'a> MethodGen<'a> {
             let is_class = self
                 .program
                 .class_by_internal(&candidate_name)
-                .is_some_and(|class| class.flags & crate::model::ACC_INTERFACE == 0);
+                .is_some_and(|class| class.flags & sprocket_semantic::model::ACC_INTERFACE == 0);
             candidates.push((is_class, info));
         }
         if candidates.is_empty() {

@@ -42,7 +42,7 @@ impl<'a> MethodGen<'a> {
                 if let Some(field) = self.lookup_field_in_current(name) {
                     if !field.owner.is_empty()
                         && (self.program.class_by_internal(&field.owner).is_some()
-                            || crate::jdk_lookup::class_info(&field.owner).is_some())
+                            || sprocket_jdk::class_info(&field.owner).is_some())
                     {
                         self.pool.class(&field.owner);
                     }
@@ -51,7 +51,7 @@ impl<'a> MethodGen<'a> {
             Expr::Field { receiver, .. } => {
                 if let JType::Object(name) = self.expr_type(receiver) {
                     if self.program.class_by_internal(&name).is_some()
-                        || crate::jdk_lookup::class_info(&name).is_some()
+                        || sprocket_jdk::class_info(&name).is_some()
                     {
                         self.pool.class(&name);
                     }

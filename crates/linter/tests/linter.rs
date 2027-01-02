@@ -40,3 +40,32 @@ fn clean_source_has_no_diagnostics() {
     let diagnostics = lint_source(source, &LinterConfig::default());
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
 }
+
+#[test]
+fn unused_variables_use_symbol_resolution_and_shadowing() {
+    let source = r#"public class Scope {
+    int field;
+    void f() {
+        int field = 1;
+        {
+            int shadow = 2;
+            this.field = shadow;
+        }
+        int shadow = 3;
+    }
+}
+"#;
+    let diagnostics = lint_source(source, &LinterConfig::default());
+    let unused: Vec<_> = diagnostics
+        .iter()
+        .filter(|diagnostic| diagnostic.rule == "unused-variable")
+        .map(|diagnostic| diagnostic.message.as_str())
+        .collect();
+    assert_eq!(
+        unused,
+        vec![
+            "variable `field` is never used",
+            "variable `shadow` is never used"
+        ]
+    );
+}

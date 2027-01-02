@@ -11,6 +11,8 @@ name = "sprocket_javac"
 
 [dependencies]
 sprocket-cst = { path = "../cst" }
+sprocket-jdk = { path = "../jdk" }
+sprocket-semantic = { path = "../semantic" }
 
 [lints]
 

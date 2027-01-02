@@ -92,7 +92,7 @@ impl Program {
         if let Some(found) = self.class_by_name(name) {
             return Some(found.internal_name.clone());
         }
-        crate::model::resolve_type_name(
+        sprocket_semantic::model::resolve_type_name(
             &class.imports,
             &class.wildcard_imports,
             &class.package,
@@ -144,8 +144,8 @@ impl Program {
                 if class.super_name != "java/lang/Object" {
                     queue.push(class.super_name.clone());
                 }
-            } else if let Some(info) = crate::jdk_lookup::class_info(&current) {
-                for sig in crate::jdk_lookup::methods_named(&current, name) {
+            } else if let Some(info) = sprocket_jdk::class_info(&current) {
+                for sig in sprocket_jdk::methods_named(&current, name) {
                     let params = jtypes_from_descriptor(sig.params);
                     if params.len() == arg_count {
                         let descriptor = format!("({}){}", sig.params, sig.ret);

@@ -1,7 +1,7 @@
 use super::*;
 
 impl<'a> MethodGen<'a> {
-    pub(crate) fn emit_bridge(&mut self, bridge: &crate::model::BridgeInfo) {
+    pub(crate) fn emit_bridge(&mut self, bridge: &sprocket_semantic::model::BridgeInfo) {
         self.set_line(self.class.line);
         self.emit_op(0x2a);
         self.push_stack(self.current_this_vtype());
@@ -26,7 +26,7 @@ impl<'a> MethodGen<'a> {
                 }
             }
         }
-        let is_interface = self.class.flags & crate::model::ACC_INTERFACE != 0;
+        let is_interface = self.class.flags & sprocket_semantic::model::ACC_INTERFACE != 0;
         let methodref = if is_interface {
             self.pool.interface_methodref(
                 &bridge.target_owner,
@@ -88,8 +88,8 @@ impl<'a> MethodGen<'a> {
         let interface_owner = self
             .program
             .class_by_internal(&owner)
-            .is_some_and(|class| class.flags & crate::model::ACC_INTERFACE != 0)
-            || crate::jdk_lookup::is_interface(&owner);
+            .is_some_and(|class| class.flags & sprocket_semantic::model::ACC_INTERFACE != 0)
+            || sprocket_jdk::is_interface(&owner);
         self.emit_load(ty, slot);
         self.pop_stack();
         if matches!(ty, JType::Object(_))

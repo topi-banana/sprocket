@@ -6,12 +6,12 @@ use sprocket_cst::{SyntaxKind, parse};
 
 use crate::api::{ClassFile, CompileDiagnostic, CompileOptions, CompileResult, Source};
 use crate::classfile;
-use crate::model;
-use crate::model::{
+use crate::program::Program;
+use sprocket_semantic::model;
+use sprocket_semantic::model::{
     LineMap, ModelError, TypeResolver, collect_type_names, extract_compilation_unit,
 };
-use crate::program::Program;
-use crate::source::{collect_imports, decode_unicode_escapes, package_name};
+use sprocket_semantic::source::{collect_imports, decode_unicode_escapes, package_name};
 
 /// Compile a single Java source file.
 #[must_use]

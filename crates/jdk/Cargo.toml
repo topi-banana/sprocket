@@ -1,0 +1,14 @@
+[package]
+name = "sprocket-jdk"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Shared JDK class, member, and generic-signature metadata for Sprocket"
+
+[lib]
+name = "sprocket_jdk"
+
+[dependencies]
+
+[lints]

@@ -3,6 +3,8 @@ resolver = "3"
 members = [
   "crates/sprocket",
   "crates/cst",
+  "crates/jdk",
+  "crates/semantic",
   "crates/types",
   "crates/formatter",
   "crates/linter",

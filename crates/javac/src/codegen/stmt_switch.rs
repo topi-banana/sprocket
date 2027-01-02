@@ -41,7 +41,7 @@ impl<'a> MethodGen<'a> {
             let source_enum = self
                 .program
                 .class_by_internal(enum_name)
-                .filter(|class| class.flags & crate::model::ACC_ENUM != 0);
+                .filter(|class| class.flags & sprocket_semantic::model::ACC_ENUM != 0);
             compile_time_enum = source_enum.is_some()
                 && self.program.top_root(enum_name)
                     == self.program.top_root(&self.class.internal_name);

@@ -14,8 +14,7 @@ impl Program {
         if let Some(class) = self.class_by_internal(internal) {
             return class.flags & ACC_ENUM != 0;
         }
-        crate::jdk_lookup::class_info(internal)
-            .is_some_and(|info| info.super_name == "java/lang/Enum")
+        sprocket_jdk::class_info(internal).is_some_and(|info| info.super_name == "java/lang/Enum")
     }
     pub(crate) fn class_by_internal_mut(&mut self, name: &str) -> Option<&mut ClassDecl> {
         let position = *self.index.get(name)?;

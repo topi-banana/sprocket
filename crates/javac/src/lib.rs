@@ -13,14 +13,8 @@ mod api;
 mod classfile;
 mod codegen;
 mod driver;
-mod generic;
-mod jdk_generic;
-mod jdk_lookup;
-mod jdk_table;
-mod model;
 mod pool;
 mod program;
-mod source;
 
 pub use api::{ClassFile, CompileDiagnostic, CompileOptions, CompileResult, Source};
 pub use driver::{compile, compile_source};

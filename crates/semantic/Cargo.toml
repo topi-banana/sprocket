@@ -1,0 +1,16 @@
+[package]
+name = "sprocket-semantic"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Shared no_std Java source model, semantic analysis, and IDE index"
+
+[lib]
+name = "sprocket_semantic"
+
+[dependencies]
+sprocket-cst = { path = "../cst" }
+sprocket-jdk = { path = "../jdk" }
+
+[lints]

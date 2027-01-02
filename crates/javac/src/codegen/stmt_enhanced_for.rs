@@ -156,8 +156,8 @@ impl<'a> MethodGen<'a> {
                 || self
                     .program
                     .class_by_internal(&owner)
-                    .is_some_and(|class| class.flags & crate::model::ACC_INTERFACE != 0)
-                || crate::jdk_lookup::is_interface(&owner)
+                    .is_some_and(|class| class.flags & sprocket_semantic::model::ACC_INTERFACE != 0)
+                || sprocket_jdk::is_interface(&owner)
             {
                 let method =
                     self.pool

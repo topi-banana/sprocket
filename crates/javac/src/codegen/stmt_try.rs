@@ -1,5 +1,5 @@
 use super::*;
-use crate::model::{CatchClause, ResourceDecl};
+use sprocket_semantic::model::{CatchClause, ResourceDecl};
 
 impl<'a> MethodGen<'a> {
     pub(crate) fn emit_try_stmt(

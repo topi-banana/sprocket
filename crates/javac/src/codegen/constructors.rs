@@ -40,7 +40,8 @@ impl<'a> MethodGen<'a> {
                 .program
                 .class_by_internal(&target_owner)
                 .and_then(|class| class.outer_field.as_ref().and_then(|_| class.outer.clone()));
-            let enum_this_prefix = is_this && self.class.flags & crate::model::ACC_ENUM != 0;
+            let enum_this_prefix =
+                is_this && self.class.flags & sprocket_semantic::model::ACC_ENUM != 0;
             let mut arg_types: Vec<JType> = args.iter().map(|arg| self.expr_type(arg)).collect();
             if enum_this_prefix {
                 arg_types.insert(0, JType::Int);
@@ -76,7 +77,7 @@ impl<'a> MethodGen<'a> {
                 self.emit_load(&string_ty, 1);
                 self.emit_load(&JType::Int, 2);
             }
-            let target_caps: Vec<crate::model::CaptureVar> = self
+            let target_caps: Vec<sprocket_semantic::model::CaptureVar> = self
                 .program
                 .class_by_internal(&target_owner)
                 .map(|class| class.captured_vars.clone())
@@ -151,7 +152,7 @@ impl<'a> MethodGen<'a> {
                 self.emit_outer_prologue(body.line);
             }
             self.set_line(body.line);
-            if self.class.flags & crate::model::ACC_ENUM != 0 {
+            if self.class.flags & sprocket_semantic::model::ACC_ENUM != 0 {
                 self.emit_op(0x2a); // aload_0
                 self.push_stack(self.current_this_vtype());
                 let string_ty = JType::Object("java/lang/String".into());
@@ -174,7 +175,7 @@ impl<'a> MethodGen<'a> {
                 let super_outer_ty = super_class
                     .as_ref()
                     .and_then(|class| class.outer_field.as_ref().and_then(|_| class.outer.clone()));
-                let super_caps: Vec<crate::model::CaptureVar> = super_class
+                let super_caps: Vec<sprocket_semantic::model::CaptureVar> = super_class
                     .as_ref()
                     .map(|class| class.captured_vars.clone())
                     .unwrap_or_default();

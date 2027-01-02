@@ -31,7 +31,7 @@ impl<'a> MethodGen<'a> {
         if base == method_handle && name == "invokeWithArguments" {
             return None;
         }
-        let is_poly = crate::jdk_lookup::methods_named(base, name)
+        let is_poly = sprocket_jdk::methods_named(base, name)
             .any(|sig| sig.is_varargs && !sig.is_static && sig.params == "[Ljava/lang/Object;");
         if !is_poly {
             return None;
@@ -147,7 +147,7 @@ impl<'a> MethodGen<'a> {
             }
         }
         if let Some((info, kind)) = self.resolve_call(callee, args) {
-            let pack_varargs = info.flags & crate::model::ACC_VARARGS != 0
+            let pack_varargs = info.flags & sprocket_semantic::model::ACC_VARARGS != 0
                 && !info.params.is_empty()
                 && (args.len() != info.params.len()
                     || !args.last().is_some_and(|last| {
@@ -221,11 +221,10 @@ impl<'a> MethodGen<'a> {
                 );
             }
             let owner = self.call_site_owner(callee, &info);
-            let interface_owner = self
-                .program
-                .class_by_internal(&owner)
-                .is_some_and(|class| class.flags & crate::model::ACC_INTERFACE != 0)
-                || crate::jdk_lookup::is_interface(&owner);
+            let interface_owner =
+                self.program.class_by_internal(&owner).is_some_and(|class| {
+                    class.flags & sprocket_semantic::model::ACC_INTERFACE != 0
+                }) || sprocket_jdk::is_interface(&owner);
             let pop_count = if pack_varargs {
                 info.params.len().max(1) + usize::from(kind != CallKind::Static)
             } else {
@@ -248,7 +247,7 @@ impl<'a> MethodGen<'a> {
                     + info
                         .params
                         .iter()
-                        .map(crate::model::JType::slots)
+                        .map(sprocket_semantic::model::JType::slots)
                         .sum::<u16>();
                 self.code.push(count as u8);
                 self.code.push(0);

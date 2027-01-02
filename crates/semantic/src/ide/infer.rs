@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 
 use sprocket_cst::{SyntaxKind, SyntaxNode, SyntaxToken, TextRange};
 
-use super::builder::{Builder, child_node_ref, modifiers_from_node};
+use super::builder::{Builder, annotations_from_node, child_node_ref, modifiers_from_node};
 use super::{
     Modifiers, OccurrenceKind, Resolution, ScopeId, ScopeKind, Symbol, SymbolId, SymbolKind, Ty,
 };
@@ -194,6 +194,7 @@ impl Builder {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn declare_local(
         &mut self,
         name_token: &SyntaxToken,
@@ -202,6 +203,7 @@ impl Builder {
         type_range: Option<TextRange>,
         declaration_range: TextRange,
         modifiers: Modifiers,
+        annotations: Vec<String>,
     ) -> SymbolId {
         let scope = self.current_scope();
         let owner = self.current_owner();
@@ -219,6 +221,7 @@ impl Builder {
             parameter_types: Vec::new(),
             is_varargs: false,
             modifiers,
+            annotations,
         };
         self.add_symbol(symbol)
     }
@@ -1149,6 +1152,7 @@ impl Builder {
                     None,
                     params_node.range(),
                     Modifiers::default(),
+                    Vec::new(),
                 );
             }
             for param in params_node.children_nodes(SyntaxKind::Param) {
@@ -1164,6 +1168,7 @@ impl Builder {
                         type_range,
                         param.range(),
                         modifiers_from_node(&param),
+                        annotations_from_node(&param),
                     );
                 }
             }
@@ -1471,6 +1476,7 @@ impl Builder {
                     type_range,
                     declarator.range(),
                     modifiers,
+                    annotations_from_node(node),
                 );
             }
         }
@@ -1557,6 +1563,7 @@ impl Builder {
                 type_range,
                 node.range(),
                 modifiers,
+                annotations_from_node(node),
             );
         }
         if let Some(body) = node.child_node(SyntaxKind::Statement) {
@@ -1645,6 +1652,7 @@ impl Builder {
                     catch_type_range,
                     catch.range(),
                     modifiers,
+                    annotations_from_node(&catch),
                 );
             }
             if let Some(body) = catch.child_node(SyntaxKind::Block) {

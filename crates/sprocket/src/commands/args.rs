@@ -263,6 +263,12 @@ pub(super) struct LintArgs {
     /// Disable type error reporting
     #[arg(long)]
     pub(super) no_type_errors: bool,
+    /// Disable the nullability lint
+    #[arg(long)]
+    pub(super) no_nullability: bool,
+    /// Nullability mode: `enforce`, `nullable`, or `non-null`
+    #[arg(long, value_name = "MODE")]
+    pub(super) nullability: Option<String>,
     /// Files or directories to lint (defaults to workspace sources)
     pub(super) paths: Vec<PathBuf>,
 }

@@ -51,6 +51,30 @@ fn reports_shadowing_and_field_references_accurately() {
 }
 
 #[test]
+fn records_declaration_annotations_by_simple_name() {
+    let source = r#"class Demo {
+        @javax.annotation.Nullable String get(@NonNull String input) {
+            return input;
+        }
+    }"#;
+    let analysis = Analysis::from_source(source);
+    let method = analysis
+        .symbols()
+        .iter()
+        .find(|symbol| symbol.name == "get" && symbol.kind == SymbolKind::Method)
+        .expect("method");
+    assert!(method.has_annotation("Nullable"));
+    assert!(!method.has_annotation("NonNull"));
+    let input = analysis
+        .symbols()
+        .iter()
+        .find(|symbol| symbol.name == "input" && symbol.kind == SymbolKind::Parameter)
+        .expect("parameter");
+    assert!(input.has_annotation("NonNull"));
+    assert!(!input.has_annotation("Nullable"));
+}
+
+#[test]
 fn resolves_across_workspace_files_and_jdk_members() {
     let files = [
         SourceFile::new(

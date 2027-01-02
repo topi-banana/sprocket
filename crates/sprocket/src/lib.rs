@@ -10,6 +10,7 @@ mod classpath;
 mod commands;
 mod features;
 mod jdk;
+mod lint_config;
 mod lockfile;
 mod manifest;
 mod paths;

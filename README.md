@@ -65,8 +65,8 @@ lossless Java concrete syntax tree:
 - `sprocket-formatter` — minimal formatter with `indent_width` and `use_tabs`
   configuration (`sprocket fmt --indent-width`, `--tabs`, `--check`).
 - `sprocket-linter` — minimal linter with `unused-variables`, `empty-block`,
-  `naming`, and type-error rules, individually configurable from `sprocket lint`
-  and `LinterConfig`.
+  `naming`, type-error, and `nullability` rules, individually configurable from
+  `sprocket lint`, `LinterConfig`, and project lint configuration files.
 - `sprocket-lsp` — minimal JSON-RPC/LSP server with document synchronization,
   publish diagnostics, formatting, hover, and keyword completion. Configuration
   is `LspConfig { formatter, linter }`.
@@ -83,6 +83,44 @@ The `javac` parity tests live in `crates/javac/tests/parity.rs` and invoke the
 JDK `javac` found via `SPROCKET_JAVAC`, `JAVA_HOME`, or `~/.sprocket/jdk/`.
 Byte-for-byte parity requires JDK 21 or newer; the tests use the installed
 JDK's class-file version and skip when `javac` is unavailable or too old.
+
+### Linter configuration
+
+Lint levels and rule-specific options both live in `Sprocket.toml`:
+
+```toml
+# Sprocket.toml
+[lints]
+unused-variable = "warn"
+empty-block = "allow"
+naming = "warn"
+type = "deny"
+
+[lints.nullability]
+level = "deny"       # "allow", "warn", or "deny"
+rule = "enforce"     # or: default = "nullable" / default = "non-null"
+```
+
+Workspace defaults use `[workspace.lints]`, and each member's `[lints]`
+overrides those defaults:
+
+```toml
+# workspace root Sprocket.toml
+[workspace.lints]
+unused-variable = "warn"
+
+[workspace.lints.nullability]
+level = "deny"
+default = "nullable"
+```
+
+The `nullability` rule requires `@Nullable`/`@NonNull` on reference-typed
+fields, parameters, local variables, and method return types when configured
+as `enforce`. In `default = ...` mode, declarations without an annotation use
+the configured fallback. `@NonNull` values infer normally; calling a method
+directly on a `@Nullable` (or default-nullable) value reports a diagnostic.
+The CLI also accepts `--nullability enforce|nullable|non-null` and
+`--no-nullability` to override the manifest.
 
 ## OpenJDK javac compatibility
 

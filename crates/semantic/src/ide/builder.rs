@@ -332,6 +332,7 @@ impl Builder {
             parameter_types: Vec::new(),
             is_varargs: false,
             modifiers: modifiers_from_node(concrete),
+            annotations: annotations_from_node(concrete),
         });
         let scope = self.add_scope(
             Some(declaring_scope),
@@ -544,6 +545,7 @@ impl Builder {
                         parameter_types: Vec::new(),
                         is_varargs: false,
                         modifiers: modifiers_from_node(param),
+                        annotations: annotations_from_node(param),
                     });
                     if let Some(data) = self.types.get_mut(index) {
                         data.fields.insert(name, field_symbol);
@@ -582,6 +584,7 @@ impl Builder {
                             parameter_types: Vec::new(),
                             is_varargs: false,
                             modifiers: modifiers_from_node(constant),
+                            annotations: annotations_from_node(constant),
                         });
                         if let Some(data) = self.types.get_mut(index) {
                             data.fields.insert(name, constant_symbol);
@@ -663,6 +666,7 @@ impl Builder {
                 parameter_types: Vec::new(),
                 is_varargs: false,
                 modifiers,
+                annotations: annotations_from_node(member_node),
             });
             if let Some(data) = self.types.get_mut(index) {
                 data.fields.insert(name, field_symbol);
@@ -706,6 +710,7 @@ impl Builder {
             parameter_types: Vec::new(),
             is_varargs: false,
             modifiers: modifiers_from_node(node),
+            annotations: annotations_from_node(node),
         });
         if let Some(data) = self.types.get_mut(index) {
             if is_constructor {
@@ -793,6 +798,7 @@ impl Builder {
                 parameter_types: Vec::new(),
                 is_varargs: false,
                 modifiers: modifiers_from_node(param),
+                annotations: annotations_from_node(param),
             });
             parameter_types.push(ty);
         }
@@ -844,6 +850,7 @@ impl Builder {
                 parameter_types: Vec::new(),
                 is_varargs: false,
                 modifiers: modifiers_from_node(&param),
+                annotations: annotations_from_node(&param),
             });
             let bounds: Vec<SyntaxNode> = param
                 .children()
@@ -1143,6 +1150,47 @@ pub(super) fn type_ref_concrete(node: &SyntaxNode) -> &SyntaxNode {
     } else {
         node
     }
+}
+
+pub(super) fn annotations_from_node(node: &SyntaxNode) -> Vec<String> {
+    let mut annotations = Vec::new();
+    for child in node.children() {
+        let Some(child) = child.as_node() else {
+            continue;
+        };
+        match child.kind() {
+            SyntaxKind::Modifier => {
+                if let Some(annotation) = child.child_node(SyntaxKind::Annotation) {
+                    push_annotation_name(&annotation, &mut annotations);
+                }
+            }
+            SyntaxKind::Annotation => push_annotation_name(child, &mut annotations),
+            SyntaxKind::TypeRef => {
+                for nested in child.children() {
+                    let Some(nested) = nested.as_node() else {
+                        continue;
+                    };
+                    if nested.kind() == SyntaxKind::Annotation {
+                        push_annotation_name(nested, &mut annotations);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    annotations
+}
+
+fn push_annotation_name(annotation: &SyntaxNode, annotations: &mut Vec<String>) {
+    let Some(name) = annotation.child_node(SyntaxKind::QualifiedName) else {
+        return;
+    };
+    let text = non_trivia_text(&name);
+    if text.is_empty() {
+        return;
+    }
+    let simple = text.rsplit('.').next().unwrap_or(&text);
+    annotations.push(simple.to_string());
 }
 
 pub(super) fn modifiers_from_node(node: &SyntaxNode) -> Modifiers {

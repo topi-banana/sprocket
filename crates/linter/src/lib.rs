@@ -9,7 +9,7 @@ mod config;
 mod diagnostic;
 mod rules;
 
-pub use config::LinterConfig;
+pub use config::{LintLevel, LinterConfig, Nullability, NullabilityRule, P, Rule};
 pub use diagnostic::{LintDiagnostic, Severity, render_diagnostic};
 
 use alloc::vec::Vec;
@@ -67,6 +67,13 @@ pub fn lint_analysis(
     if config.unused_variables {
         rules::check_unused_variables(analysis, file, &mut diagnostics);
     }
+    rules::check_nullability(
+        analysis,
+        file,
+        config.nullability,
+        config.nullability_level,
+        &mut diagnostics,
+    );
     if config.type_errors {
         for (entry_file, error) in analysis.diagnostics() {
             if entry_file == file {

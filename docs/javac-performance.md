@@ -15,21 +15,21 @@ for sprocket-javac) are used for both compilers.
 | OpenJDK corpus revision | [`1365c76cd4c6`](https://github.com/openjdk/jdk/tree/1365c76cd4c6deb0b914531f4a23fd5e31460ac0/test/langtools/tools/javac) | | |
 | JDK | openjdk version "27.0.1.1" 2026-11-17 | | |
 | Benchmark files | 24 | 24 | |
-| Wall time | 1.76 s | 47.53 ms | 0.027x |
-| CPU time | 5.33 s | 47.33 ms | 0.009x |
-| Peak RSS | 164.98 MiB | 44.62 MiB | 0.270x |
-| CPU instructions | 24.03B | 335.30M | 0.014x |
-| Allocations | 313.30K | 503.33K | 1.607x |
-| Allocated bytes | 6.47 MiB | 31.23 MiB | 4.827x |
+| Wall time | 1.46 s | 38.71 ms | 0.026x |
+| CPU time | 4.45 s | 38.49 ms | 0.009x |
+| Peak RSS | 168.50 MiB | 45.06 MiB | 0.267x |
+| CPU instructions | 19.32B | 334.95M | 0.017x |
+| Allocations | 313.63K | 503.33K | 1.605x |
+| Allocated bytes | 6.48 MiB | 31.23 MiB | 4.820x |
 | I/O bytes | 1.97 MiB | 314.91 KiB | 0.156x |
 | I/O reads | 1.82M | 73.63K | 0.040x |
 | I/O writes | 248.84K | 248.83K | 1.000x |
-| Minor page faults | 40.79K | 2.68K | 0.066x |
+| Minor page faults | 42.71K | 2.68K | 0.063x |
 | Major page faults | 0 | 0 | n/a |
 | Disk reads | 0 | 0 | n/a |
 | Disk writes | 430.08K | 397.31K | 0.924x |
 | Class output bytes | 248.70K | 248.70K | 1.000x |
-| Latest run | 2027-01-01T20:50:38Z · `36276a04dfff` | | |
+| Latest run | 2027-01-02T06:21:39Z · `15fa686f0449` | | |
 
 Ratios are `sprocket-javac / OpenJDK javac`; lower is better for every
 resource metric. Wall time, CPU time, peak RSS, page faults, context
@@ -45,7 +45,7 @@ JVMTI `VMObjectAlloc` agent with `-XX:-UseTLAB`. I/O bytes are libc
 both compilers.
 
 Full details and timing samples are recorded in `perf/latest.json`; history is
-stored in `perf/history.jsonl` (3 recorded run(s)).
+stored in `perf/history.jsonl` (4 recorded run(s)).
 
 <details>
 <summary>Benchmark files (24)</summary>
